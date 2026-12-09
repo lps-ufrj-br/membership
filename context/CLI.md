@@ -2,7 +2,7 @@
 
 Seguindo o mesmo padrão do repositório `openvpn/api/`, a pasta `api/` entrega:
 1. **SDK Python tipado** (`membership_api`) em **`httpx` + `Pydantic v2` + `typing`**, usado pelo frontend Dash, pelo `datacenter` (`play`) e por scripts internos.
-2. **CLI administrativa** (`lps-member`) em **Typer + Rich**, com subcomandos espelhando os módulos (`membership`, `hpc`, `publications`, `audit`).
+2. **CLI administrativa** (`lps-member`) em **Typer + Rich**, com subcomandos espelhando os módulos (`membership`, `projects`, `billing`, `hpc`, `publications`, `audit`).
 
 ---
 
@@ -18,7 +18,9 @@ api/
 │   ├── models.py               # DTOs Pydantic v2 alinhados ao OpenAPI /api/v1
 │   └── cli/
 │       ├── __init__.py         # App raiz Typer (`lps-member`)
-│       ├── membership.py       # member, enrollment, preg
+│       ├── membership.py       # member, title, enrollment, preg
+│       ├── projects.py         # project, scholarship
+│       ├── billing.py          # billing (payroll, summary, report)
 │       ├── hpc.py              # hpc, vpn, sync
 │       ├── publications.py     # pub
 │       └── audit.py            # auth, audit
@@ -67,6 +69,11 @@ lps-member enrollment add <username_ou_id> --institute UFRJ-COPPE --group atlas 
 lps-member enrollment extend <enrollment_id> --end 2031-03-01
 lps-member enrollment end <enrollment_id> [--date 2026-12-31]
 
+# Títulos (acadêmicos e customizáveis)
+lps-member title list [--category ACADEMIC_DEGREE|FACULTY_RANK|CUSTOM]
+lps-member title create --code ENG_SR --name "Engenheiro Sênior" --abbr "Eng." --category CUSTOM
+lps-member member add-title <username_ou_id> --title PHD --institution "COPPE/UFRJ" --primary
+
 # Pré-registros (PREG)
 lps-member preg list [--status PENDING]
 lps-member preg show <preg_id>
@@ -75,7 +82,46 @@ lps-member preg approve <preg_id> [--provision-hpc] [--provision-vpn]
 lps-member preg reject <preg_id> --reason "Falta confirmação do orientador"
 ```
 
-### 3.3 Contas HPC (Caloba) e OpenVPN (`hpc`)
+### 3.3 Projetos, Reformulações e Bolsas (`projects`)
+```bash
+# Projetos & Equipe N:N
+lps-member project list [--status ACTIVE] [--group atlas] [--json|--csv]
+lps-member project show <project_code_ou_id>
+lps-member project create --code LPS-ATLAS-2026 --name "ATLAS HL-LHC Upgrade" --coordinator prof.silva --budget 450000.00 --start 2026-01-01 --end 2028-12-31
+lps-member project add-member <project_code> <username> --role STUDENT --allocation 50 --start 2026-03-01
+lps-member project remove-member <project_code> <username> --end 2026-12-31
+
+# Reformulação de Projeto / Termo Aditivo (altera cotas, valores, prazo e cria novas bolsas)
+lps-member project amend <project_code> --file reformulacao_01.json
+lps-member project amendments <project_code>
+
+# Modalidades e Cotas de Bolsas
+lps-member scholarship type-list
+lps-member scholarship type-create --code FAPERJ-PHD --name "Doutorado FAPERJ" --agency FAPERJ --value 3600.00 --months 24
+lps-member scholarship grant-list [--project LPS-ATLAS-2026] [--status OPEN|PARTIALLY_USED]
+lps-member scholarship grant-create --project LPS-ATLAS-2026 --code ATLAS-PHD-01 --type FAPERJ-PHD --quotas 24 --value 3600.00 --start 2026-03-01
+
+# Atribuição e Substituição de Aluno na Mesma Bolsa
+lps-member scholarship assign ATLAS-PHD-01 aluno.costa --quotas 24 --start 2026-03-01
+lps-member scholarship substitute <assignment_id> --new-member diego.santos --effective-date 2027-03-01 --reason SUBSTITUTION
+lps-member scholarship end <assignment_id> --date 2027-02-28 --reason GRADUATED
+```
+
+### 3.4 Billing e Prestação de Contas (`billing`)
+```bash
+# Folha mensal incremental de bolsas
+lps-member billing payroll generate --month 2026-03 [--project LPS-ATLAS-2026]
+lps-member billing payments list --month 2026-03 [--project LPS-ATLAS-2026] [--status PLANNED|PAID]
+lps-member billing payments approve <payment_id>
+lps-member billing payments mark-paid <payment_id> --ref "COPPETEC-202603-042"
+lps-member billing payments reverse <payment_id> --reason "Desligamento retroativo comunicado após fechamento"
+
+# Resumo financeiro & Prestação de Contas
+lps-member billing summary <project_code> [--json]
+lps-member billing report <project_code> --from 2026-01 --to 2026-12 --format csv -o prestacao_atlas_2026.csv
+```
+
+### 3.5 Contas HPC (Caloba) e OpenVPN (`hpc`)
 ```bash
 # Contas HPC (cluster Caloba / auth-server)
 lps-member hpc list [--cluster caloba] [--status ACTIVE] [--group atlas]
@@ -96,7 +142,7 @@ lps-member sync reconcile [--dry-run] [--json]
 lps-member sync jobs [--limit 20]
 ```
 
-### 3.4 Artigos, Publicações e Teses (`publications`)
+### 3.6 Artigos, Publicações e Teses (`publications`)
 ```bash
 lps-member pub list [--author maria.silva] [--advisor jose.seixas] [--type THESIS_PHD] [--year 2026] [--group atlas] [--status PUBLISHED]
 lps-member pub show <pub_id>
@@ -107,7 +153,7 @@ lps-member pub export --format bibtex [--author maria.silva] [--year-from 2024] 
 lps-member pub export --format csv [--group atlas] -o publicacoes.csv
 ```
 
-### 3.5 Auditoria (`audit`)
+### 3.7 Auditoria (`audit`)
 ```bash
 lps-member audit list [--entity member] [--actor admin] [--since 2026-12-01] [--limit 50] [--json]
 ```

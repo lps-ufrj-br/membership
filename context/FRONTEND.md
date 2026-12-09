@@ -50,7 +50,15 @@ frontend/
 │       ├── membership/
 │       │   ├── members.py       # /membership/members
 │       │   ├── member_detail.py # /membership/members/<username>
-│       │   └── preg.py          # /membership/preg
+│       │   ├── preg.py          # /membership/preg
+│       │   └── titles.py        # /membership/titles (catálogo de títulos customizáveis)
+│       ├── projects/
+│       │   ├── projects.py      # /projects (lista de projetos + orçamento + cotas)
+│       │   ├── project_detail.py# /projects/<code> (equipe N:N, bolsas, reformulações, publicações)
+│       │   └── scholarships.py  # /projects/scholarships (cotas, atribuições e substituições)
+│       ├── billing/
+│       │   ├── overview.py      # /billing (previsto x empenhado x executado x saldo + burn-rate)
+│       │   └── payroll.py       # /billing/payroll (folha mensal incremental, estornos e exportação)
 │       ├── hpc/
 │       │   ├── accounts.py      # /hpc/accounts (Cluster Caloba + reconciliação de drift)
 │       │   └── vpn.py           # /hpc/vpn (Credenciais OpenVPN)
@@ -73,6 +81,11 @@ frontend/
 | `/membership/members` | `membership` | `ADMIN`, `PROFESSOR`, `MEMBER` |
 | `/membership/members/<username>` | `membership` | Titular, Orientador, `ADMIN` |
 | `/membership/preg` | `membership` | `PROFESSOR`, `ADMIN` |
+| `/membership/titles` | `membership` | `ADMIN` (leitura para todos) |
+| `/projects` | `projects` | `ADMIN`, `PROFESSOR`, `MEMBER` (leitura) |
+| `/projects/<code>` | `projects` | Coordenador, Membros do projeto, `ADMIN` |
+| `/projects/scholarships` | `projects` | `ADMIN`, `PROFESSOR` (seus projetos) |
+| `/billing` e `/billing/payroll` | `billing` | `ADMIN`, `PROFESSOR` (somente projetos que coordena) |
 | `/hpc/accounts` | `hpc` | `ADMIN` (leitura de orientandos para `PROFESSOR`) |
 | `/hpc/vpn` | `hpc` | `ADMIN` (leitura de orientandos para `PROFESSOR`) |
 | `/publications` | `publications` | Todos autenticados (+ modo público opcional) |

@@ -53,8 +53,14 @@ Este documento define o **sistema visual, estrutura de navegação, wireframes e
 |                     |  --------------------------------------------------------  |
 |  MEMBROS            |                                                            |
 |   👥 Diretório      |                                                            |
+|   🏷️ Títulos        |                                                            |
 |   📝 Pré-Registros  |                  CONTEÚDO DA PÁGINA ATUAL                  |
 |      (PREG) [2]     |                                                            |
+|                     |                                                            |
+|  PROJETOS & BOLSAS  |                                                            |
+|   📁 Projetos       |                                                            |
+|   🎓 Bolsas & Cotas |                                                            |
+|   💰 Billing        |                                                            |
 |                     |                                                            |
 |  HPC & REDE         |                                                            |
 |   🖥️ Contas HPC     |                                                            |
@@ -81,6 +87,8 @@ Este documento define o **sistema visual, estrutura de navegação, wireframes e
 ---
 
 ### 4.2 Home / Dashboard (`/`) — Inspirada na Fig. 6 do ALICE GLANCE
+
+![Mockup — Home / Dashboard LPS Membership](../docs/mockups/01_home_dashboard.jpg)
 
 ```text
 +----------------------------------------------------------------------------+
@@ -134,18 +142,22 @@ Início > Membros
 ```text
 Início > Membros > Maria Silva
 +----------------------------------------------------------------------------+
-|  [Foto/Avatar]   Maria Silva   [ACTIVE]                  [Editar Perfil]   |
+|  [Foto/Avatar]   M.Sc. Maria Silva   [ACTIVE]  [Mestre]  [Editar Perfil]   |
 |  `maria.silva` • maria.silva@lps.ufrj.br • ORCID: 0000-0002-... • H-219    |
-|  Vínculo Atual: Doutorado (PEE/COPPE) • ATLAS • Orientador: José Seixas    |
+|  Vínculo Atual: Doutorado (PEE/COPPE) • ATLAS • Orientador: Prof. Dr. Silva|
 +----------------------------------------------------------------------------+
-|  [ Perfil ] [ Vínculos (2) ] [ Conta HPC ] [ VPN ] [ Publicações & Teses ] |
+| [Perfil] [Vínculos (3)] [Projetos & Bolsas (2)] [HPC] [VPN] [Publicações]  |
 +----------------------------------------------------------------------------+
 |  (Conteúdo da aba selecionada)                                             |
+|  • Aba Perfil: dados pessoais + lista de Títulos (com [+ Adicionar Título] |
+|    e estrela de Título Principal)                                          |
 |  • Aba Vínculos: linha do tempo com start/end, bolsa, botão [+ Novo] /     |
 |    [Estender Prazo] / [Encerrar Vínculo]                                   |
-|  • Aba Conta HPC: cluster=caloba, uid=10143, grupos=[lps,atlas], status,   |
+|  • Aba Projetos & Bolsas: projetos ativos/passados (N:N com papel e %) +   |
+|    bolsas ativas/históricas (código da cota, valor mensal, cotas pagas)    |
+|  • Aba Conta HPC: cluster=caloba, uid=10110, grupos=[lps,atlas], status,   |
 |    expiração, botões [Provisionar] [Bloquear] [Resetar Senha] [Revogar]    |
-|  • Aba VPN: cert_status=VALID, validade, emissões=1, botões                |
+|  • Aba VPN: cert_status=VALID, validade, emissões=2, botões                |
 |    [Emitir VPN] [Recriar (Nova Senha)] [Revogar]                           |
 |  • Aba Publicações: tabela de artigos/teses como autor ou orientador +     |
 |    [⬇ Exportar BibTeX do Autor]                                            |
@@ -161,7 +173,57 @@ Início > Membros > Maria Silva
 
 ---
 
-### 4.6 Painel HPC & VPN (`/hpc/accounts` e `/hpc/vpn`)
+### 4.6 Projetos, Reformulações e Bolsas (`/projects`, `/projects/<code>` e `/projects/scholarships`)
+
+#### Ficha do Projeto (`/projects/LPS-ATLAS-2026`)
+```text
+Início > Projetos > LPS-ATLAS-2026
++----------------------------------------------------------------------------+
+|  LPS-ATLAS-2026 — ATLAS HL-LHC Trigger Upgrade   [ACTIVE]  [+ Reformular]  |
+|  Coord.: Prof. Dr. Silva • Agência: FAPERJ • Vigência: 2026-01 a 2028-12   |
++----------------------------------------------------------------------------+
+|  [ Orçamento Total ]   [ Executado ]   [ Empenhado ]   [ Saldo Livre ]     |
+|     R$ 450.000,00      R$ 112.400,00   R$ 216.000,00    R$ 121.600,00      |
++----------------------------------------------------------------------------+
+|  [ Equipe (6) ]  [ Bolsas & Cotas (4) ]  [ Reformulações (1) ]  [ Pubs ]   |
++----------------------------------------------------------------------------+
+|  Bolsas & Cotas do Projeto:                                                |
+|  Código         | Tipo       | Cotas (Cons/Tot) | Valor/Mês | Titular Atual|
+|  ATLAS-PHD-01   | FAPERJ-PhD | [████░░░░] 12/24 | R$ 3.600  | diego.santos |
+|                 |            | ↳ Histórico: aluno.costa (12 cotas, saiu)   |
+|  ATLAS-MSC-02   | CAPES-MSc  | [██░░░░░░]  6/18 | R$ 2.100  | elena.martins|
++----------------------------------------------------------------------------+
+```
+- **Modal de Substituição de Bolsista (`[Substituir Bolsista]`):** mostra `cotas já consumidas` pelo Aluno A (congeladas para prestação de contas), `cotas restantes` disponíveis na mesma bolsa, seletor do novo Aluno B, data de início e motivo (`SUBSTITUTION`, `GRADUATED`, `SWITCHED_GRANT`).
+- **Assistente de Reformulação de Projeto (`[+ Reformular Projeto]`):** registra nº sequencial do aditivo, justificativa, `budget_delta`, nova data final, ajustes de cotas/valor em bolsas existentes (com validação visual impedindo reduzir abaixo do já consumido!) e criação de novas bolsas na mesma operação.
+
+---
+
+### 4.7 Painel de Billing & Prestação de Contas (`/billing` e `/billing/payroll`)
+
+```text
+Início > Billing > Visão Geral & Prestação de Contas
++----------------------------------------------------------------------------+
+|  Billing & Prestação de Contas        [⚙ Gerar Folha Mês] [⬇ Exportar CSV] |
++----------------------------------------------------------------------------+
+|  Filtros: [Projeto: Todos ▾] [Competência: 2026-03 ▾] [Status: Todos ▾]    |
++----------------------------------------------------------------------------+
+|  Gráfico Plotly: Desembolso Mensal (Executado vs Projetado por Projeto)    |
++----------------------------------------------------------------------------+
+|  Folha Mensal Incremental (Competência 2026-03):                           |
+|  Projeto        | Bolsa        | Bolsista      | Cota | Valor    | Status  |
+|  LPS-ATLAS-2026 | ATLAS-PHD-01 | diego.santos  | 1.00 | R$ 3.600 | PAID    |
+|  LPS-ATLAS-2026 | ATLAS-MSC-02 | elena.martins | 1.00 | R$ 2.100 | APPROVED|
+|  LPS-AI-2026    | AI-COMP-01   | aluno.costa   | 0.50 | R$ 1.200 | PLANNED |
+|  ↳ Ações: [Aprovar] [Marcar Pago (Informar Ref.)] [Estornar (Reversal)]    |
++----------------------------------------------------------------------------+
+```
+- Parcelas `PAID` exibem cadeado (imutáveis) com botão **[Estornar]** (cria lançamento negativo `REVERSAL` auditável).
+- **Gestão de Títulos (`/membership/titles`):** tabela simples AG Grid + modal `[+ Novo Título]` para cadastrar títulos acadêmicos ou customizados (`code`, `name`, `abbreviation`, `category`).
+
+---
+
+### 4.8 Painel HPC & VPN (`/hpc/accounts` e `/hpc/vpn`)
 
 #### `/hpc/accounts` (Contas do Cluster HPC — Caloba)
 - **Topo:** KPIs (`Ativas`, `Bloqueadas`, `Expiradas`, `Com Drift`) + botão **[🔄 Executar Reconciliação de Drift]**.
@@ -169,6 +231,9 @@ Início > Membros > Maria Silva
 - **Painel de Drift (expansível após reconciliação):** destaca contas `ORPHAN_IN_LDAP`, `STATUS_MISMATCH` e `EXPIRED_ENROLLMENT_STILL_ACTIVE` com ações recomendadas.
 
 #### `/hpc/vpn` (Credenciais OpenVPN)
+
+![Mockup — Painel HPC/VPN e Modal de Credencial Efêmera](../docs/mockups/02_hpc_vpn_modal.jpg)
+
 - **Tabela AG Grid:** `vpn_username`, `membro`, `cert_status`, `valid_from`, `valid_until`, `issued_count`, ações (`Emitir`, `Recriar`, `Revogar`).
 - **Modal de Credencial Efêmera (Emissão / Recriação):**
   ```text
@@ -187,7 +252,7 @@ Início > Membros > Maria Silva
 
 ---
 
-### 4.7 Catálogo de Publicações & Teses (`/publications`)
+### 4.9 Catálogo de Publicações & Teses (`/publications`)
 
 - **Topo:** filtros (`Tipo`: Artigo / Conferência / Tese PhD / Dissertação MSc / TCC, `Status`, `Ano`, `Grupo`, `Autor/Orientador`, busca textual) + botões **[⬇ Exportar BibTeX]**, **[⬇ Exportar CSV]** e **[+ Nova Publicação / Tese]**.
 - **Tabela AG Grid:** `Ano`, `Tipo` (badge), `Título`, `Autores (ordenados)`, `Veículo / Programa`, `DOI / arXiv`, `Status`.
@@ -201,7 +266,7 @@ Início > Membros > Maria Silva
 
 ---
 
-### 4.8 Auditoria (`/audit` — Exclusivo `ADMIN`)
+### 4.10 Auditoria (`/audit` — Exclusivo `ADMIN`)
 
 - Filtros por `Entidade`, `Ação`, `Ator`, `Origem` (`web | cli | sync`) e período.
 - Tabela AG Grid cronológica decrescente; clicar em uma linha abre drawer/modal com visualização lado a lado de **`before_json`** vs **`after_json`** destacando os campos alterados.

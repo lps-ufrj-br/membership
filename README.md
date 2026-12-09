@@ -1,6 +1,6 @@
 # LPS / UFRJ — Membership System
 
-Web platform, relational database, REST API, Python SDK, and CLI for managing **members** (students, professors, researchers, collaborators), **HPC & VPN access** (Caloba cluster OpenLDAP/Kerberos/SLURM + OpenVPN), and **scientific production** (journal articles, conference papers, and theses) at the **Signal Processing Lab (LPS — COPPE/Poli/EE, UFRJ)**.
+Web platform, relational database, REST API, Python SDK, and CLI for managing **members & custom titles**, **projects, quota-based scholarships & incremental billing**, **HPC & VPN access** (Caloba cluster OpenLDAP/Kerberos/SLURM + OpenVPN), and **scientific production** (journal articles, conference papers, and theses) at the **Signal Processing Lab (LPS — COPPE/Poli/EE, UFRJ)**.
 
 Architecturally inspired by the **CERN GLANCE** ecosystem (ALICE, ATLAS, and LHCb — developed in collaboration with LPS/UFRJ), built as a **modular monolith (Hexagonal + DDD)** on a unified Python stack: **FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic + PostgreSQL 16 + Typer + Rich + Plotly Dash**.
 
@@ -13,12 +13,13 @@ All architectural decisions, specifications, database schemas, UI wireframes, an
 | Document | Purpose |
 | :--- | :--- |
 | [`context/CONSTITUTION.md`](context/CONSTITUTION.md) | Non-negotiable engineering principles, stack rules, modular boundaries, and security invariants |
-| [`context/SPECS.md`](context/SPECS.md) | Functional & non-functional requirements (`membership`, `hpc`, `publications`, `audit`), RBAC, and workflows |
+| [`context/SPECS.md`](context/SPECS.md) | Functional & non-functional requirements (`membership`, `projects`, `billing`, `hpc`, `publications`, `audit`), RBAC, and workflows |
 | [`context/ARCHITECTURE.md`](context/ARCHITECTURE.md) | Modular Hexagonal + DDD backend, strict Backend/Frontend separation, domain events, and REST v1 contracts |
 | [`context/DATABASE.md`](context/DATABASE.md) | PostgreSQL 16 ER model, normalized tables, JSONB schemas, constraints, and Alembic migrations |
 | [`context/CLI.md`](context/CLI.md) | `membership_api` Python SDK and `lps-member` Typer/Rich CLI specification |
 | [`context/FRONTEND.md`](context/FRONTEND.md) | Plotly Dash multi-page technical specification (HTTP-only client via `membership_api`) |
 | [`context/UI_DESIGN.md`](context/UI_DESIGN.md) | GLANCE-inspired page design spec, wireframes, design tokens, and responsive viewports |
+| [`context/MOCK_DATA.md`](context/MOCK_DATA.md) | Offline demo database seed & mock provider specs (`PROVIDERS_MODE=mock`) for instant UI testing |
 | [`context/TESTS.md`](context/TESTS.md) | Automated test pyramid, doubles/mocks, coverage gates, and CI verification |
 | [`docs/references/`](docs/references/README.md) | Peer-reviewed CERN GLANCE reference papers (ALICE, ATLAS, LHCb — CHEP 2023/2024) |
 
@@ -31,7 +32,7 @@ membership/
 ├── context/            # Engineering constitution, SPECS, architecture, DB, CLI, frontend, UI & tests (PT-BR)
 ├── docs/references/    # Official CERN CDS GLANCE papers studied as architectural inspiration
 ├── backend/            # FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic + PostgreSQL (Docker)
-│   └── app/modules/    # Domain-segregated modules: membership/, hpc/, publications/, audit/
+│   └── app/modules/    # Domain modules: membership/, projects/, billing/, hpc/, publications/, audit/
 ├── api/                # Installable Python SDK (`membership_api`) + Typer/Rich CLI (`lps-member`)
 ├── frontend/           # Plotly Dash multi-page web client (HTTP-only, talks exclusively to backend/)
 ├── docker-compose.yaml

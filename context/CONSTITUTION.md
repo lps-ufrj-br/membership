@@ -8,10 +8,12 @@ Este documento define os **princípios inegociáveis de engenharia, tecnologias 
 
 Inspirado em mais de 20 anos do projeto **CERN GLANCE** (ALICE, ATLAS e LHCb — desenvolvido em parceria com o próprio LPS/UFRJ), o **LPS Membership** é a **Fonte Única de Verdade (Single Source of Truth — SSOT)** do laboratório para:
 
-1. **Membros e Vínculos Acadêmicos (`membership`):** alunos (IC, Mestrado, Doutorado, Pós-doc), professores, pesquisadores, técnicos, colaboradores externos, histórico de vínculos, orientações, bolsas e pré-registros (`PREG`).
-2. **Acesso Computacional e Rede (`hpc`):** gerenciamento de contas do cluster HPC (Caloba: OpenLDAP, Kerberos, SLURM) e credenciais OpenVPN (`vpn-server` via `openvpn_api`).
-3. **Produção Científica (`publications`):** registro normalizado de artigos em periódicos, artigos em conferências, teses, dissertações, TCCs, notas técnicas, datasets e software, com autoria ordenada e exportação BibTeX/CSV.
-4. **Governança e Auditoria (`audit`):** autenticação, RBAC e histórico imutável de todas as alterações.
+1. **Membros, Títulos e Vínculos Acadêmicos (`membership`):** alunos (IC, Mestrado, Doutorado, Pós-doc), professores, pesquisadores, técnicos, colaboradores externos, títulos acadêmicos/customizáveis, histórico de vínculos, orientações e pré-registros (`PREG`).
+2. **Projetos e Cotas de Bolsas (`projects`):** cadastro de projetos de P&D, associação N:N de alunos e professores em múltiplos projetos, reformulações/aditivos de projeto, modalidades de bolsa, bolsas com código e cotas fixas e histórico de substituição de bolsistas.
+3. **Billing e Prestação de Contas (`billing`):** livro-razão incremental mensal de cotas/pagamentos de bolsas, controle de orçamento (previsto × empenhado × executado × saldo), reajustes não-retroativos, estornos auditáveis e relatórios de prestação de contas.
+4. **Acesso Computacional e Rede (`hpc`):** gerenciamento de contas do cluster HPC (Caloba: OpenLDAP, Kerberos, SLURM) e credenciais OpenVPN (`vpn-server` via `openvpn_api`).
+5. **Produção Científica (`publications`):** registro normalizado de artigos em periódicos, artigos em conferências, teses, dissertações, TCCs, notas técnicas, datasets e software, com autoria ordenada, vínculo opcional a projetos e exportação BibTeX/CSV.
+6. **Governança e Auditoria (`audit`):** autenticação, RBAC e histórico imutável de todas as alterações.
 
 ---
 
@@ -40,7 +42,7 @@ Todo o repositório deve padronizar nas tecnologias abaixo (sem proliferação d
 - `backend/` (**FastAPI**) concentra **100% das regras de negócio, autorização (RBAC), validação, persistência, auditoria e integrações externas**.
 
 ### 3.2 Segregação por Módulos de Domínio (Monólito Modular + Hexagonal/DDD)
-Os serviços do sistema são segregados em **pastas verticais por Bounded Context** (`membership`, `hpc`, `publications`, `audit`) dentro de `backend/app/modules/`, espelhados em `api/` e `frontend/`:
+Os serviços do sistema são segregados em **pastas verticais por Bounded Context** (`membership`, `projects`, `billing`, `hpc`, `publications`, `audit`) dentro de `backend/app/modules/`, espelhados em `api/` e `frontend/`:
 
 - Cada módulo encapsula seu próprio `domain/`, `application/`, `infrastructure/`, `schemas.py` e `router.py`.
 - Dentro de cada módulo, as dependências apontam **sempre para dentro** (`router` → `application` → `domain`; `infrastructure` implementa `Protocol`s do `domain`).
@@ -69,6 +71,11 @@ Os serviços do sistema são segregados em **pastas verticais por Bounded Contex
    - Todo identificador técnico no LPS (`preferred_username`, conta HPC `uid`, CN da OpenVPN) segue rigorosamente o formato minúsculo **`first.lastname`** (`^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$`), compatível com os repositórios `authenticator` e `openvpn`.
 5. **Vínculos Ativos Sem Sobreposição:**
    - Um membro não pode ter dois vínculos `ACTIVE` simultâneos com a mesma combinação `(institute_id, research_group_id, role_type)`, e `end_date` (quando preenchida) deve ser `>= start_date`.
+6. **Imutabilidade Contábil e Integridade de Cotas (`projects` + `billing`):**
+   - **Nunca sobrescrever histórico financeiro:** parcelas já pagas (`status = PAID`) em `scholarship_payments` são imutáveis; correções posteriores exigem lançamento de estorno/ajuste incremental (`ADJUSTMENT`/`REVERSAL`).
+   - **Troca de bolsista ou de valor é sempre incremental:** quando um aluno sai consumindo parte das cotas de uma bolsa, sua atribuição (`scholarship_assignments`) é encerrada preservando `quotas_consumed`, e o novo aluno entra em uma nova atribuição consumindo apenas o saldo restante (`remaining_quotas`).
+   - **Reformulação de projeto nunca reduz cotas abaixo do já consumido:** `total_quotas >= consumed_quotas` é invariante obrigatório de domínio e banco.
+   - **Precisão monetária exata:** todos os valores monetários usam `Decimal` em Python e `NUMERIC(12,2)` / `NUMERIC(14,2)` no PostgreSQL (nunca `float`).
 
 ---
 

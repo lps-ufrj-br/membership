@@ -1,6 +1,6 @@
 # Arquitetura do Sistema (`ARCHITECTURE.md`)
 
-O **LPS Membership** segue **Arquitetura Hexagonal (Ports & Adapters)** + **Domain-Driven Design (DDD)** organizados como um **Monólito Modular por Serviço/Domínio** (`membership`, `hpc`, `publications`, `audit`), com **separação estrita entre Backend e Frontend** — inspirado diretamente na arquitetura padronizada do **CERN GLANCE** (*CHEP 2023 — ALICE, ATLAS e LHCb*).
+O **LPS Membership** segue **Arquitetura Hexagonal (Ports & Adapters)** + **Domain-Driven Design (DDD)** organizados como um **Monólito Modular por Serviço/Domínio** (`membership`, `projects`, `billing`, `hpc`, `publications`, `audit`), com **separação estrita entre Backend e Frontend** — inspirado diretamente na arquitetura padronizada do **CERN GLANCE** (*CHEP 2023 — ALICE, ATLAS e LHCb*).
 
 ---
 
@@ -8,9 +8,11 @@ O **LPS Membership** segue **Arquitetura Hexagonal (Ports & Adapters)** + **Doma
 
 Em vez de espalhar um mesmo domínio em camadas globais distantes (`routers/`, `services/`, `models/` misturando tudo), **cada serviço de negócio vive em sua própria pasta isolada**:
 
-- **`membership/`** — pessoas, institutos, grupos, agências, vínculos e pré-registros (`PREG`).
+- **`membership/`** — pessoas, **títulos (acadêmicos e customizáveis)**, institutos, grupos, agências, vínculos e pré-registros (`PREG`).
+- **`projects/`** — projetos de P&D, equipes N:N (múltiplos projetos por aluno/professor), **reformulações/aditivos**, modalidades de bolsa, **bolsas com cotas fixas** e histórico de atribuição/substituição de bolsistas.
+- **`billing/`** — **livro-razão incremental mensal** de cotas e pagamentos, reajustes não-retroativos, estornos, resumo financeiro (previsto × empenhado × executado × saldo) e relatórios de prestação de contas.
 - **`hpc/`** — contas do cluster HPC (Caloba: LDAP/Kerberos/SLURM), credenciais OpenVPN (`openvpn_api`), jobs e reconciliação de drift.
-- **`publications/`** — artigos, conferências, teses/dissertações/TCCs, autoria ordenada e exportação BibTeX/CSV.
+- **`publications/`** — artigos, conferências, teses/dissertações/TCCs, autoria ordenada, vínculo com projetos e exportação BibTeX/CSV.
 - **`audit/`** — usuários de autenticação, API Keys e trilha imutável de auditoria.
 
 **Vantagens práticas para o LPS:**
@@ -38,12 +40,16 @@ flowchart LR
 
     subgraph Backend["backend/ — FastAPI (Monólito Modular + Hexagonal)"]
         CORE["core/\n(Auth JWT/API-Key, RBAC, DB UoW, Event Bus)"]
-        MOD_M["modules/membership/\n(Pessoas, Vínculos, PREG)"]
+        MOD_M["modules/membership/\n(Pessoas, Títulos, Vínculos, PREG)"]
+        MOD_PR["modules/projects/\n(Projetos, Equipes N:N, Cotas de Bolsas, Reformulações)"]
+        MOD_B["modules/billing/\n(Ledger Mensal, Saldo/Burn-Rate, Prestação de Contas)"]
         MOD_H["modules/hpc/\n(Contas HPC Caloba, VPN, Sync)"]
         MOD_P["modules/publications/\n(Artigos, Conferências, Teses)"]
         MOD_A["modules/audit/\n(Auditoria, Auth Users, API Keys)"]
 
         CORE --- MOD_M
+        CORE --- MOD_PR
+        CORE --- MOD_B
         CORE --- MOD_H
         CORE --- MOD_P
         CORE --- MOD_A
@@ -53,12 +59,14 @@ flowchart LR
 
     subgraph Infra["Persistência e Infraestrutura LPS"]
         PG[("PostgreSQL 16\n(SSOT)")]
-        AUTH["auth-server\n(OpenLDAP + Kerberos\nCluster HPC Caloba)"]
-        VPN["vpn-server\n(openvpn_api REST)"]
+        AUTH["auth-server (146.164.147.3)\nauthenticator/server/ (auth_api REST)\n├─ OpenLDAP (ldapi:///)\n└─ MIT Kerberos (kadmin.local)"]
+        VPN["vpn-server (146.164.147.6)\nopenvpn/server/ (openvpn_api REST)\n└─ EasyRSA / OpenVPN"]
         SMTP["SMTP Relay\n(cluster@lps.ufrj.br)"]
     end
 
     MOD_M --> PG
+    MOD_PR --> PG
+    MOD_B --> PG
     MOD_H --> PG
     MOD_P --> PG
     MOD_A --> PG
@@ -95,15 +103,27 @@ membership/
 │   │   │   └── value_objects.py        # Username (first.lastname), Email, ORCID, DOI
 │   │   └── modules/                    # === SERVIÇOS SEGREGADOS POR DOMÍNIO ===
 │   │       ├── membership/
-│   │       │   ├── domain/             # entities.py, events.py, ports.py
-│   │       │   ├── application/        # use_cases.py (member, enrollment, preg, catalogs)
+│   │       │   ├── domain/             # entities.py (Member, Title, Enrollment, Preg), events.py, ports.py
+│   │       │   ├── application/        # use_cases.py (member, titles, enrollment, preg, catalogs)
 │   │       │   ├── infrastructure/     # orm.py, repository.py
 │   │       │   ├── schemas.py          # Pydantic v2 request/response
-│   │       │   └── router.py           # /api/v1/members, /enrollments, /pre-registrations, /catalogs
+│   │       │   └── router.py           # /api/v1/members, /titles, /enrollments, /pre-registrations, /catalogs
+│   │       ├── projects/
+│   │       │   ├── domain/             # entities.py (Project, ProjectMember, Amendment, Grant, Assignment), events.py, ports.py
+│   │       │   ├── application/        # use_cases.py (project CRUD, amend_project, assign/substitute_scholarship)
+│   │       │   ├── infrastructure/     # orm.py, repository.py
+│   │       │   ├── schemas.py
+│   │       │   └── router.py           # /api/v1/projects, /amendments, /scholarship-types, /scholarships
+│   │       ├── billing/
+│   │       │   ├── domain/             # entities.py (PaymentEntry, ProjectBalance, QuotaSummary), ports.py
+│   │       │   ├── application/        # use_cases.py (generate_payroll, mark_paid, reverse_payment, export_accounting)
+│   │       │   ├── infrastructure/     # orm.py, repository.py
+│   │       │   ├── schemas.py
+│   │       │   └── router.py           # /api/v1/billing/payments, /billing/projects/{id}/summary, /billing/reports
 │   │       ├── hpc/
 │   │       │   ├── domain/             # entities.py, events.py, ports.py (HPCProviderPort, VPNProviderPort)
 │   │       │   ├── application/        # use_cases.py, event_handlers.py, reconcile.py
-│   │       │   ├── infrastructure/     # orm.py, repository.py, adapters/ (caloba, vpn_rest, smtp)
+│   │       │   ├── infrastructure/     # orm.py, repository.py, adapters/ (auth_rest, vpn_rest, smtp, mocks)
 │   │       │   ├── schemas.py
 │   │       │   └── router.py           # /api/v1/hpc/accounts, /api/v1/hpc/vpn, /api/v1/hpc/reconcile
 │   │       ├── publications/
@@ -129,7 +149,9 @@ membership/
 │   │   ├── models.py                   # Modelos Pydantic v2
 │   │   └── cli/                        # Subcomandos espelhando os módulos
 │   │       ├── __init__.py             # Root Typer app (`lps-member`)
-│   │       ├── membership.py           # member, enrollment, preg
+│   │       ├── membership.py           # member, title, enrollment, preg
+│   │       ├── projects.py             # project, scholarship
+│   │       ├── billing.py              # billing (payroll, summary, report)
 │   │       ├── hpc.py                  # hpc, vpn, sync
 │   │       ├── publications.py         # pub
 │   │       └── audit.py                # auth, audit
@@ -145,7 +167,9 @@ membership/
     │   └── pages/                      # Espelhando os módulos
     │       ├── login.py
     │       ├── dashboard.py
-    │       ├── membership/             # members.py, member_detail.py, preg.py
+    │       ├── membership/             # members.py, member_detail.py, preg.py, titles.py
+    │       ├── projects/               # projects.py, project_detail.py, scholarships.py
+    │       ├── billing/                # overview.py, payroll.py
     │       ├── hpc/                    # accounts.py, vpn.py
     │       ├── publications/           # catalog.py
     │       └── audit/                  # logs.py
@@ -194,6 +218,10 @@ sequenceDiagram
    - Se houver outro vínculo ativo → atualiza `hpc_accounts.expires_at`.
    - Se não houver vínculo ativo → sinaliza revisão/expiração e notifica `ADMIN` via SMTP (e no offboarding explícito bloqueia HPC + revoga VPN).
 
+### 4.3 Substituição de Bolsista e Reformulação de Projeto (`projects` → `billing`)
+1. **Substituição de aluno:** encerrar a atribuição do Aluno A (`ScholarshipAssignmentEnded`) cancela apenas parcelas `PLANNED` futuras daquele aluno, congelando todas as `PAID` já consumidas e liberando automaticamente `remaining_quotas` na mesma `scholarship_grant` para o Aluno B.
+2. **Reformulação de projeto (`ProjectAmended`):** ajusta `total_quotas` (registrado em `scholarship_quota_adjustments`), cria novas bolsas ou atualiza `current_quota_value` com `effective_month`, disparando recálculo das parcelas `PLANNED` futuras em `modules/billing` sem nunca tocar em competências `PAID`.
+
 ---
 
 ## 5. Contratos REST v1 (`/api/v1/*`)
@@ -204,7 +232,9 @@ Todas as rotas retornam envelope padrão de erro (`{"error_code": "...", "detail
 | :--- | :--- |
 | **Core** | `GET /health`, `GET /ready` |
 | **`audit` / Auth** | `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `GET/POST/DELETE /api/v1/auth/api-keys`, `GET /api/v1/audit-logs` |
-| **`membership`** | `GET/POST/PATCH /api/v1/institutes`, `/research-groups`, `/funding-agencies`<br>`GET/POST /api/v1/members`, `GET/PATCH /api/v1/members/{id}`<br>`GET/POST /api/v1/members/{id}/enrollments`, `PATCH /api/v1/enrollments/{id}`<br>`GET/POST /api/v1/pre-registrations`, `POST /api/v1/pre-registrations/{id}/{approve\|reject}` |
+| **`membership`** | `GET/POST/PATCH /api/v1/institutes`, `/research-groups`, `/funding-agencies`, **`/titles`**<br>`GET/POST /api/v1/members`, `GET/PATCH /api/v1/members/{id}`, **`GET/POST/DELETE /api/v1/members/{id}/titles`**<br>`GET/POST /api/v1/members/{id}/enrollments`, `PATCH /api/v1/enrollments/{id}`<br>`GET/POST /api/v1/pre-registrations`, `POST /api/v1/pre-registrations/{id}/{approve\|reject}` |
+| **`projects`** | `GET/POST/PATCH /api/v1/projects`, `GET/POST/PATCH/DELETE /api/v1/projects/{id}/members`<br>`GET/POST /api/v1/projects/{id}/amendments` *(reformulações/aditivos)*<br>`GET/POST/PATCH /api/v1/scholarship-types`<br>`GET/POST/PATCH /api/v1/scholarships/grants`, `GET/POST/PATCH /api/v1/scholarships/assignments`, `POST /api/v1/scholarships/assignments/{id}/substitute` |
+| **`billing`** | `GET/POST /api/v1/billing/payments`, `POST /api/v1/billing/payroll/generate`, `POST /api/v1/billing/payments/{id}/{approve\|mark-paid\|reverse}`<br>`GET /api/v1/billing/projects/{id}/summary`, `GET /api/v1/billing/reports/accounting.{csv\|json}` |
 | **`hpc`** | `GET /api/v1/hpc/accounts`, `POST /api/v1/members/{id}/hpc`, `PATCH /api/v1/hpc/accounts/{id}`, `POST /api/v1/hpc/accounts/{id}/{lock\|unlock\|reset-password\|revoke}`<br>`GET /api/v1/hpc/vpn`, `POST /api/v1/members/{id}/vpn`, `POST /api/v1/hpc/vpn/{id}/recreate`, `DELETE /api/v1/hpc/vpn/{id}`<br>`POST /api/v1/hpc/reconcile`, `GET /api/v1/hpc/jobs` |
 | **`publications`** | `GET/POST /api/v1/publications`, `GET/PATCH/DELETE /api/v1/publications/{id}`, `PUT /api/v1/publications/{id}/authors`, `GET /api/v1/publications/export/{bibtex\|csv}`<br>`GET /api/v1/public/publications`, `GET /api/v1/public/research-groups` |
 
@@ -212,11 +242,13 @@ Todas as rotas retornam envelope padrão de erro (`{"error_code": "...", "detail
 
 ## 6. Estratégia de Adaptadores Externos (Ports & Adapters)
 
-| Porta (`modules/hpc/domain/ports.py`) | Adaptador de Produção | Adaptador Dev / Testes |
+A integração com os serviços críticos de identidade e rede do LPS segue arquitetura simétrica via **REST APIs locais com lock exclusivo + `X-API-Key`** (evitando expor `kadmind` / keytabs de admin Kerberos ou credenciais privilegiadas de LDAP na rede):
+
+| Porta (`modules/hpc/domain/ports.py`) | Adaptador de Produção (`PROVIDERS_MODE=live`) | Adaptador Demo / Testes (`PROVIDERS_MODE=mock`) |
 | :--- | :--- | :--- |
-| `VPNProviderPort` | `OpenVPNRestAdapter` usando `openvpn_api.OpenVPNClient` contra `vpn-server` (`146.164.147.6:8080`) | `InMemoryVPNAdapter` |
-| `HPCProviderPort` | Configurável: `HPCRestAdapter` (futuro sidecar na `auth-server`) ou `HPCSSHAdapter` (executando `auth-user --json` na `auth-server`) | `InMemoryHPCAdapter` |
-| `MailerPort` | `SMTPMailerAdapter` (`cluster@lps.ufrj.br`) | `InMemoryMailerAdapter` |
+| `HPCProviderPort` | **`AuthRestAdapter`** consumindo `auth_api` (REST FastAPI no repositório `authenticator` rodando na `auth-server`, encapsulando OpenLDAP `ldapi:///` + MIT Kerberos `kadmin.local` atomicamente). *(Opcionalmente `ldap3` apenas para fallback de leitura/login.)* | `MockHPCProvider` (alocação de UIDs + drift simulado — ver [`MOCK_DATA.md`](MOCK_DATA.md)) |
+| `VPNProviderPort` | **`OpenVPNRestAdapter`** consumindo `openvpn_api.OpenVPNClient` contra `vpn-server` (`146.164.147.6:8080`) | `MockVPNProvider` (gera senha aleatória + `.ovpn` sintético) |
+| `MailerPort` | **`SMTPMailerAdapter`** (`cluster@lps.ufrj.br`) | `MockMailerProvider` (caixa de saída em memória `/api/v1/dev/outbox`) |
 
 ---
 

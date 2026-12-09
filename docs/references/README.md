@@ -1,0 +1,16 @@
+# CERN GLANCE Architectural References
+
+Peer-reviewed proceedings and official CERN Document Server (CDS) publications from the **GLANCE** project (developed by **LPS — COPPE/Poli/EE, UFRJ** in collaboration with **CERN** for the **ALICE**, **ATLAS**, and **LHCb** experiments). These papers directly inform the design of **LPS Membership**.
+
+---
+
+## Downloaded Papers
+
+| File | Title & Publication | Key Architectural Takeaways Applied to LPS Membership |
+| :--- | :--- | :--- |
+| [`2024_alice_membership_system.pdf`](2024_alice_membership_system.pdf) | *The ALICE Membership system* — J. J. de Souza Pereira, A. Telesca, J. M. Seixas, R. C. Torres (*EPJ Web of Conferences* **295**, 04041, CHEP 2023, 2024) | Splitting the monolith into a **REST API + decoupled Web UI**; **Hexagonal Architecture + Domain-Driven Design (DDD)**; normalized employment/affiliation history; **PREG** pre-registration workflow; sidebar + breadcrumb responsive UX. |
+| [`2024_glance_standardized_architecture.pdf`](2024_glance_standardized_architecture.pdf) | *The migration to a standardized architecture for developing systems on the Glance project* — C. H. F. Brito Filho, G. J. Souza e Silva, G. Corti, J. Closier (*EPJ Web of Conferences* **295**, 05021, CHEP 2023, 2024) | Cross-experiment standardization (ALICE, ATLAS, LHCb); backend as **Single Source of Truth** exposing REST to web clients, CLIs, and external systems; mix of authenticated and public read-only endpoints (e.g., published papers); per-user request auditing. |
+| [`2024_atlas_publication_tracking.pdf`](2024_atlas_publication_tracking.pdf) | *Iterative and incremental development of the ATLAS Publication Tracking System* — A. C. Loureiro Cruz et al. (*EPJ Web of Conferences* **295**, 05009, CHEP 2023, 2024) | **Normalized publication model** eliminating metadata duplication across work types; **history/audit tracking** of all database mutations; **versioned database migrations** (Alembic in Python, analogous to Liquibase); **Iterative & Incremental Development (IID)** backed by automated characterization tests. |
+| [`2024_atlas_hr_database_sync.pdf`](2024_atlas_hr_database_sync.pdf) | *Enhancing data consistency in ATLAS and CERN HR databases through automated synchronization* — G. de A. Aleksandravicius et al. (*EPJ Web of Conferences* **295**, 05004, CHEP 2023, 2024) | **Single Source of Truth (SSOT)** eliminating manual double-entry; automated `PREG` approval → member provisioning; **Domain Events + Event Subscribers** propagating employment end-date changes across systems with failure notifications. |
+| [`2025_glance_infra_dependencies.pdf`](2025_glance_infra_dependencies.pdf) | *The Glance project's common infrastructure dependencies upgrade from the ATLAS Glance perspective* — P. H. Goes Afonso et al. (*EPJ Web of Conferences* **337**, 01089, CHEP 2024, 2025) | Reproducible, pinned infrastructure dependencies and containerized/automated deployments to avoid framework lock-in and upgrade friction. |
+| [`2026_atlas_glance_group_management_api.pdf`](2026_atlas_glance_group_management_api.pdf) | *Integrating the ATLAS Glance systems to CERN's Group Management API* (CERN CDS `ATL-SOFT-SLIDE-2026-261`, 2026) | Decoupled port/adapter integration with external identity & group management APIs (applied to LPS `auth-server` LDAP/Kerberos and `vpn-server` `openvpn_api`). |

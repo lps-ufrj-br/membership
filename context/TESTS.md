@@ -51,12 +51,14 @@ Inspirada em *Iterative and Incremental Development of the ATLAS Publication Tra
 - Filtros por autor, orientador, tipo, status, grupo e janela de anos.
 - Exportação válida em **BibTeX (`.bib`)** e **CSV** com escape correto de caracteres especiais/acentuação.
 
-### 2.5 Módulo `audit` & Segurança RBAC
-- Comportamento fail-closed (`503`) quando `JWT_SECRET_KEY` não está configurada.
-- Ausência ou invalidez de JWT / `X-API-Key` retorna `401`.
-- Matriz RBAC: `MEMBER` não aprova `PREG`, não provisiona HPC/VPN nem lê `/api/v1/audit-logs` (`403`); `PROFESSOR` gerencia apenas seus orientandos e publicações; `ADMIN` tem acesso total.
-- Toda mutação gera entrada append-only em `audit_logs` com campos sensíveis sanitizados.
-- Endpoints públicos (`/api/v1/public/publications`) expõem apenas itens `PUBLISHED`/`DEFENDED` sem vazar contatos privados ou status de contas.
+### 2.5 Módulo `communications` & `admin` (E-mail, Endpoints Cifrados, RBAC & Auditoria)
+- **Seleção de destinatários (`communications`):** união deduplicada de grupos + projetos + categorias + inclusões/exclusões individuais; `PROFESSOR` bloqueado (`403`) ao tentar `all_active`; envio via `BCC` quando `> 1` destinatário; gravação completa em `email_dispatches` (sem vazar senhas/chaves).
+- **Configuração de integrações (`admin`):** salvar credenciais em `integration_configs` (`ldap`, `kerberos_api`, `openvpn_api`, `smtp_google`) cifra segredos com Fernet; `GET /api/v1/admin/integrations` **nunca** devolve segredos em texto puro; editar campos não-sensíveis deixando a senha vazia preserva o segredo cifrado existente; `POST .../test` atualiza `last_tested_at` e `last_test_status`.
+- **RBAC & Auditoria:**
+  - Comportamento fail-closed (`503`) quando `JWT_SECRET_KEY` ou `SETTINGS_ENCRYPTION_KEY` está ausente.
+  - `MEMBER` e `PROFESSOR` recebem `403` em `/api/v1/admin/integrations` e `/api/v1/audit-logs`.
+  - Toda mutação gera entrada append-only em `audit_logs` com campos sensíveis sanitizados.
+  - Endpoints públicos (`/api/v1/public/publications`) expõem apenas itens `PUBLISHED`/`DEFENDED`.
 
 ---
 

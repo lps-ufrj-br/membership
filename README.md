@@ -13,7 +13,7 @@ All architectural decisions, specifications, database schemas, UI wireframes, an
 | Document | Purpose |
 | :--- | :--- |
 | [`context/CONSTITUTION.md`](context/CONSTITUTION.md) | Non-negotiable engineering principles, stack rules, modular boundaries, and security invariants |
-| [`context/SPECS.md`](context/SPECS.md) | Functional & non-functional requirements (`membership`, `projects`, `billing`, `hpc`, `publications`, `audit`), RBAC, and workflows |
+| [`context/SPECS.md`](context/SPECS.md) | Master index linking all 8 per-module SPECs in [`context/specs/`](context/specs/) (`SPEC_MEMBERSHIP`, `SPEC_PROJECTS`, `SPEC_BILLING`, `SPEC_CLUSTER`, `SPEC_VPN`, `SPEC_PUBLICATIONS`, `SPEC_COMMUNICATIONS`, `SPEC_ADMIN`) |
 | [`context/ARCHITECTURE.md`](context/ARCHITECTURE.md) | Modular Hexagonal + DDD backend, strict Backend/Frontend separation, domain events, and REST v1 contracts |
 | [`context/DATABASE.md`](context/DATABASE.md) | PostgreSQL 16 ER model, normalized tables, JSONB schemas, constraints, and Alembic migrations |
 | [`context/CLI.md`](context/CLI.md) | `membership_api` Python SDK and `lps-member` Typer/Rich CLI specification |
@@ -32,7 +32,7 @@ membership/
 ├── context/            # Engineering constitution, SPECS, architecture, DB, CLI, frontend, UI & tests (PT-BR)
 ├── docs/references/    # Official CERN CDS GLANCE papers studied as architectural inspiration
 ├── backend/            # FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic + PostgreSQL (Docker)
-│   └── app/modules/    # Domain modules: membership/, projects/, billing/, hpc/, publications/, audit/
+│   └── app/modules/    # Domain modules: membership/, projects/, billing/, hpc/, publications/, communications/, admin/
 ├── api/                # Installable Python SDK (`membership_api`) + Typer/Rich CLI (`lps-member`)
 ├── frontend/           # Plotly Dash multi-page web client (HTTP-only, talks exclusively to backend/)
 ├── docker-compose.yaml

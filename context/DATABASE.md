@@ -16,21 +16,28 @@ erDiagram
     members ||--o{ member_titles : detem
     titles ||--o{ member_titles : classifica
     members ||--o{ pre_registrations : solicita_ou_revisa
+    projects ||--o{ project_funding_sources : financiado_por
+    projects ||--o{ project_installments : desembolsa_em
+    projects ||--o{ project_budget_items : planeja_rubricas
     projects ||--o{ project_members : integra
     members ||--o{ project_members : participa
     projects ||--o{ project_amendments : reformulado_por
-    projects ||--o{ scholarship_grants : financia
-    scholarship_types ||--o{ scholarship_grants : tipifica
-    scholarship_grants ||--o{ scholarship_quota_adjustments : ajusta_cotas
-    scholarship_grants ||--o{ scholarship_assignments : atribui_a
-    members ||--o{ scholarship_assignments : recebe
-    scholarship_assignments ||--o{ scholarship_payments : gera_parcelas
+    project_funding_sources ||--o{ hr_positions : custeia_vagas
+    scholarship_types ||--o{ hr_positions : tipifica
+    clt_benefit_plans ||--o{ hr_positions : beneficios_clt
+    hr_positions ||--o{ hr_position_lineage : origina_ou_deriva
+    hr_positions ||--o{ hr_assignments : aloca_para
+    members ||--o{ hr_assignments : ocupa
+    hr_assignments ||--o{ hr_payments : gera_parcelas
+    project_budget_items ||--o{ budget_expenses : executa_despesas
     members ||--o{ hpc_accounts : possui
     members ||--o{ vpn_credentials : possui
     members ||--o{ provisioning_jobs : alvo
     members ||--o| users_auth : autentica_como
     users_auth ||--o{ api_keys : possui
     users_auth ||--o{ audit_logs : executa
+    users_auth ||--o{ email_dispatches : envia_emails
+    users_auth ||--o{ integration_configs : configura
     research_groups ||--o{ publications : produz
     publications ||--o{ publication_authors : creditado_a
     members ||--o{ publication_authors : assina
@@ -150,20 +157,32 @@ erDiagram
         date new_end_date
     }
 
-    scholarship_grants {
+    project_funding_sources {
         uuid id PK
         uuid project_id FK
+        string source_name
+        string account_code
+        numeric contracted_amount
+        boolean is_fixed_cap
+    }
+
+    hr_positions {
+        uuid id PK
+        uuid funding_source_id FK
         uuid scholarship_type_id FK
-        string grant_code UK
+        uuid responsible_professor_id FK
+        string item_code
+        string remuneration_type
         numeric total_quotas
-        numeric current_quota_value
+        numeric current_monthly_value
         string status
     }
 
-    scholarship_assignments {
+    hr_assignments {
         uuid id PK
-        uuid grant_id FK
+        uuid position_id FK
         uuid member_id FK
+        string ccp_code
         numeric allocated_quotas
         date start_date
         date actual_end_date
@@ -171,16 +190,34 @@ erDiagram
         string end_reason
     }
 
-    scholarship_payments {
+    hr_payments {
         uuid id PK
-        uuid grant_id FK
+        uuid funding_source_id FK
+        uuid position_id FK
         uuid assignment_id FK
         uuid member_id FK
         date reference_month
         numeric quota_fraction
-        numeric amount
+        numeric total_amount
         string entry_kind
         string status
+    }
+
+    email_dispatches {
+        uuid id PK
+        uuid sent_by_user_id FK
+        string dispatch_type
+        string subject
+        int recipient_count
+        string status
+    }
+
+    integration_configs {
+        string provider_key PK
+        jsonb config_json
+        text secrets_encrypted
+        boolean is_enabled
+        string last_test_status
     }
 ```
 
@@ -301,150 +338,42 @@ Todas as chaves primárias UUID usam `UUID` (`gen_random_uuid()` / Python `uuid.
 
 ---
 
-### 2.3 Módulo `projects` — Projetos, Equipes N:N, Reformulações e Cotas de Bolsas
+### 2.3 Módulo `projects` — Projetos Multi-Fonte, Rubricas, Vagas RH (Bolsas + CLT) e Reformulações
 
-#### `projects`
-| Coluna | Tipo | Restrições | Descrição |
-| :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Identificador único |
-| `code` | `VARCHAR(64)` | `UNIQUE NOT NULL` | Código curto (ex.: `LPS-ATLAS-2026`, `COPPETEC-24810`) |
-| `name` | `VARCHAR(255)` | `NOT NULL` | Título completo do projeto |
-| `description` | `TEXT` | `NULL` | Escopo e objetivos |
-| `coordinator_id` | `UUID` | `FK -> members(id) NOT NULL` | Coordenador responsável |
-| `vice_coordinator_id` | `UUID` | `FK -> members(id) NULL` | Vice-coordenador opcional |
-| `research_group_id` | `UUID` | `FK -> research_groups(id) NULL` | Grupo principal |
-| `funding_agency_id` | `UUID` | `FK -> funding_agencies(id) NULL` | Agência/contratante |
-| `grant_number` | `VARCHAR(128)` | `NULL` | Nº do processo/contrato |
-| `start_date` | `DATE` | `NOT NULL` | Início da vigência |
-| `end_date` | `DATE` | `NULL CHECK (end_date IS NULL OR end_date >= start_date)` | Fim vigente (atualizável via reformulação) |
-| `total_budget` | `NUMERIC(14,2)` | `NOT NULL DEFAULT 0.00 CHECK (total_budget >= 0)` | Orçamento total vigente (base + aditivos) |
-| `currency` | `CHAR(3)` | `NOT NULL DEFAULT 'BRL'` | Moeda ISO-4217 |
-| `status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'ACTIVE'` | `PLANNED \| ACTIVE \| PAUSED \| COMPLETED \| CANCELLED` |
-| `created_at` / `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Timestamps |
-
-#### `project_members` (Associação N:N — Múltiplos Projetos por Membro)
-| Coluna | Tipo | Restrições | Descrição |
-| :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Identificador único |
-| `project_id` | `UUID` | `FK -> projects(id) ON DELETE CASCADE NOT NULL` | Projeto |
-| `member_id` | `UUID` | `FK -> members(id) ON DELETE RESTRICT NOT NULL` | Aluno, professor ou pesquisador |
-| `project_role` | `VARCHAR(24)` | `NOT NULL` | `COORDINATOR \| VICE_COORDINATOR \| RESEARCHER \| STUDENT \| DEVELOPER \| COLLABORATOR` |
-| `allocation_percent` | `SMALLINT` | `NULL CHECK (allocation_percent BETWEEN 0 AND 100)` | Dedicação estimada (%) |
-| `start_date` | `DATE` | `NOT NULL` | Entrada no projeto |
-| `end_date` | `DATE` | `NULL CHECK (end_date IS NULL OR end_date >= start_date)` | Saída do projeto |
-| `status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'ACTIVE'` | `ACTIVE \| ENDED` |
-| `notes` | `TEXT` | `NULL` | Observações |
-
-- **Índice Único Parcial:** `UNIQUE (project_id, member_id, project_role) WHERE status = 'ACTIVE'`.
-
-#### `project_amendments` (Reformulações e Termos Aditivos)
-| Coluna | Tipo | Restrições | Descrição |
-| :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Identificador único |
-| `project_id` | `UUID` | `FK -> projects(id) ON DELETE RESTRICT NOT NULL` | Projeto reformulado |
-| `amendment_number` | `INTEGER` | `NOT NULL CHECK (amendment_number >= 1)` | Sequencial por projeto (`1, 2, 3...`) |
-| `effective_date` | `DATE` | `NOT NULL` | Data de vigência da reformulação |
-| `reason` | `TEXT` | `NOT NULL` | Justificativa da reformulação |
-| `document_ref` | `VARCHAR(255)` | `NULL` | Nº/link do termo aditivo |
-| `budget_delta` | `NUMERIC(14,2)` | `NOT NULL DEFAULT 0.00` | Acréscimo ou redução orçamentária |
-| `previous_end_date` | `DATE` | `NULL` | Data de término anterior |
-| `new_end_date` | `DATE` | `NULL` | Nova data de término (se prorrogado) |
-| `changes_summary` | `JSONB` | `NOT NULL DEFAULT '{}'` | Resumo estruturado de novas bolsas e alterações de cotas/valores |
-| `created_by_user_id` | `UUID` | `FK -> users_auth(id) NULL` | Autor da reformulação |
-| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Timestamp imutável |
-
-- **Restrição:** `UNIQUE (project_id, amendment_number)`.
-
-#### `scholarship_types` (Catálogo de Modalidades de Bolsa)
-| Coluna | Tipo | Restrições | Descrição |
-| :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Identificador único |
-| `code` | `VARCHAR(32)` | `UNIQUE NOT NULL` | Ex.: `CNPQ-IC`, `CAPES-MSC`, `FAPERJ-PHD`, `COPPETEC-DTI` |
-| `name` | `VARCHAR(160)` | `NOT NULL` | Descrição da modalidade |
-| `funding_agency_id` | `UUID` | `FK -> funding_agencies(id) NULL` | Agência padrão |
-| `default_monthly_value` | `NUMERIC(12,2)` | `NOT NULL CHECK (default_monthly_value >= 0)` | Valor mensal de referência |
-| `currency` | `CHAR(3)` | `NOT NULL DEFAULT 'BRL'` | Moeda |
-| `default_duration_months` | `INTEGER` | `NULL CHECK (default_duration_months > 0)` | Duração padrão em meses |
-| `is_active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Arquivamento lógico |
-
-#### `scholarship_grants` (Bolsas com Código e Cotas Fixas por Projeto)
-| Coluna | Tipo | Restrições | Descrição |
-| :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Identificador único |
-| `project_id` | `UUID` | `FK -> projects(id) ON DELETE RESTRICT NOT NULL` | Projeto dono da bolsa |
-| `scholarship_type_id` | `UUID` | `FK -> scholarship_types(id) NOT NULL` | Modalidade |
-| `created_by_amendment_id` | `UUID` | `FK -> project_amendments(id) NULL` | Preenchido se criada por reformulação |
-| `grant_code` | `VARCHAR(64)` | `UNIQUE NOT NULL` | Código único da bolsa (ex.: `ATLAS-PHD-01`) |
-| `initial_quotas` | `NUMERIC(6,2)` | `NOT NULL CHECK (initial_quotas > 0)` | Cotas originais da bolsa (ex.: `24.00`) |
-| `total_quotas` | `NUMERIC(6,2)` | `NOT NULL CHECK (total_quotas >= 0)` | Cotas vigentes após reformulações |
-| `current_quota_value` | `NUMERIC(12,2)` | `NOT NULL CHECK (current_quota_value >= 0)` | Valor atual da cota mensal (para novas parcelas futuras) |
-| `currency` | `CHAR(3)` | `NOT NULL DEFAULT 'BRL'` | Moeda |
-| `start_date` | `DATE` | `NOT NULL` | Início da janela da bolsa |
-| `end_date` | `DATE` | `NULL CHECK (end_date IS NULL OR end_date >= start_date)` | Fim da janela da bolsa |
-| `status` | `VARCHAR(24)` | `NOT NULL DEFAULT 'OPEN'` | `OPEN \| PARTIALLY_USED \| EXHAUSTED \| CANCELLED` |
-| `notes` | `TEXT` | `NULL` | Observações |
-| `created_at` / `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Timestamps |
-
-#### `scholarship_quota_adjustments` (Histórico Append-Only de Alterações de Cotas/Valor)
-| Coluna | Tipo | Restrições | Descrição |
-| :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Identificador único |
-| `grant_id` | `UUID` | `FK -> scholarship_grants(id) ON DELETE RESTRICT NOT NULL` | Bolsa ajustada |
-| `amendment_id` | `UUID` | `FK -> project_amendments(id) NULL` | Reformulação de origem |
-| `delta_quotas` | `NUMERIC(6,2)` | `NOT NULL DEFAULT 0.00` | Variação de cotas (`+6.00`, `-4.00`, etc.) |
-| `previous_quota_value` | `NUMERIC(12,2)` | `NULL` | Valor anterior da cota |
-| `new_quota_value` | `NUMERIC(12,2)` | `NULL` | Novo valor da cota (não-retroativo) |
-| `effective_month` | `DATE` | `NOT NULL` | Competência (1º dia do mês) a partir da qual o reajuste vale |
-| `reason` | `TEXT` | `NOT NULL` | Motivo auditável |
-| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Timestamp imutável |
-
-#### `scholarship_assignments` (Atribuições e Substituições de Bolsistas)
-| Coluna | Tipo | Restrições | Descrição |
-| :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Identificador único |
-| `grant_id` | `UUID` | `FK -> scholarship_grants(id) ON DELETE RESTRICT NOT NULL` | Bolsa/cota atribuída |
-| `member_id` | `UUID` | `FK -> members(id) ON DELETE RESTRICT NOT NULL` | Bolsista (pode ter 1 ou mais atribuições ativas em bolsas distintas) |
-| `start_date` | `DATE` | `NOT NULL` | Início da bolsa para este aluno |
-| `planned_end_date` | `DATE` | `NOT NULL CHECK (planned_end_date >= start_date)` | Término previsto |
-| `actual_end_date` | `DATE` | `NULL CHECK (actual_end_date IS NULL OR actual_end_date >= start_date)` | Término efetivo (saída antecipada / substituição) |
-| `allocated_quotas` | `NUMERIC(6,2)` | `NOT NULL CHECK (allocated_quotas > 0)` | Cotas reservadas para esta atribuição (ex.: `12.00` restantes) |
-| `monthly_value_override` | `NUMERIC(12,2)` | `NULL` | Valor mensal específico se diferir de `grant.current_quota_value` |
-| `status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'ACTIVE'` | `ACTIVE \| SUSPENDED \| ENDED \| CANCELLED` |
-| `end_reason` | `VARCHAR(32)` | `NULL` | `COMPLETED \| SUBSTITUTION \| GRADUATED \| SWITCHED_GRANT \| DROPPED \| PROJECT_AMENDMENT` |
-| `replaced_by_assignment_id` | `UUID` | `FK -> scholarship_assignments(id) NULL` | Encadeia explicitamente Aluno A → Aluno B na mesma bolsa |
-| `notes` | `TEXT` | `NULL` | Observações |
-| `created_at` / `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Timestamps |
-
-- **Índice Único Parcial:** `UNIQUE (grant_id) WHERE status = 'ACTIVE'` *(por padrão, cada código de bolsa tem 1 titular ativo por vez — garantindo substituição limpa Aluno A → Aluno B; um mesmo aluno continua livre para ter múltiplas bolsas com `grant_id` distintos!)*.
+- **`projects`**: `id`, `code` (unique), `name`, `description`, `coordinator_id`, `vice_coordinator_id`, `research_group_id`, `start_date`, `end_date`, `currency`, `status` (`PLANNED | ACTIVE | PAUSED | COMPLETED | CANCELLED`), `created_at`, `updated_at`.
+- **`project_funding_sources`** *(fontes/contas COPPETEC — ex.: Petrobras `27.570` + EMBRAPII `27.814`)*: `id`, `project_id` (FK), `funding_agency_id` (FK), `source_name`, `account_code` (ex.: `27.570`), `contracted_amount` (`NUMERIC(14,2)`), `is_fixed_cap` (`BOOLEAN`), `doa_rate` (`NUMERIC(5,2)`), `cip_rate` (`NUMERIC(5,2)`), `fixed_monthly_fee` (`NUMERIC(12,2)`).
+- **`project_installments`** *(cronograma de parcelas anuais)*: `id`, `project_id` (FK), `funding_source_id` (FK), `installment_number` (`1..N`), `due_date`, `planned_amount` (`NUMERIC(14,2)`), `received_amount` (`NUMERIC(14,2)`), `status`.
+- **`project_budget_items`** *(rubricas não-RH: `EQUIPMENT`, `THIRD_PARTY_SERVICE`, `CONSUMABLES`, `TRAVEL_PER_DIEM`, `TRAVEL_TICKETS`, `PROTOTYPE`, `OVERHEAD_FEE`)*: `id`, `project_id` (FK), `funding_source_id` (FK), `rubric`, `item_number`, `description`, `quantity` (`NUMERIC(10,2)`), `unit_value` (`NUMERIC(14,2)`), `total_value` (`NUMERIC(14,2)`), `justification`, `installment_distribution` (`JSONB` — ex.: `{"1": 0.25, "2": 0.25, "3": 0.25, "4": 0.25}`).
+- **`project_members`** *(equipe N:N — aluno/professor em múltiplos projetos)*: `id`, `project_id`, `member_id`, `project_role`, `allocation_percent` (`0..100`), `start_date`, `end_date`, `status` (`ACTIVE | ENDED`), `notes`. Índice único parcial `(project_id, member_id, project_role) WHERE status = 'ACTIVE'`.
+- **`clt_benefit_plans`**: `id`, `code` (`PLANO_1`, `PLANO_2`), `name`, `work_days_month` (`22`), `health_plan_value`, `meal_allowance_daily`, `transport_tickets_day`, `transport_ticket_value`, `encargos_rate` (`NUMERIC(6,3)`, ex.: `80.071`), `is_active`.
+- **`scholarship_types`**: `id`, `code` (unique), `name`, `funding_agency_id`, `required_title_id`, `default_monthly_value` (`NUMERIC(12,2)`), `currency`, `default_duration_months`, `is_active`.
+- **`project_amendments`** *(reformulações/aditivos numerados)*: `id`, `project_id`, `funding_source_id` (nullable), `amendment_number` (`UNIQUE(project_id, amendment_number)`), `effective_date`, `reason`, `document_ref`, `budget_delta` (`NUMERIC(14,2)`), `previous_end_date`, `new_end_date`, `changes_summary` (`JSONB`), `created_by_user_id`, `created_at`.
+- **`hr_positions`** *(vagas de Bolsas e CLT com cotas fixas — substitui `scholarship_grants`)*:
+  - `id`, `project_id`, `funding_source_id`, `scholarship_type_id`, `created_by_amendment_id` (nullable)
+  - `item_code` (ex.: `MEND 2`, `CFF 27R` — `UNIQUE(funding_source_id, item_code)`), `responsible_professor_id` (FK → `members`), `required_title_id` (FK → `titles`), `education_requirement`, `weekly_hours` (`10`, `20`, `40`)
+  - `remuneration_type` (`BOLSA_ALUNO | BOLSA_PESQUISADOR | BOLSA_SERVIDOR | RESSARCIMENTO_BOLSA | COMPLEMENTACAO | CLT`)
+  - `complements_position_id` (FK → `hr_positions`, nullable), `target_monthly_value` (`NUMERIC(12,2)`, nullable)
+  - `initial_quotas` (`NUMERIC(6,2)`), `total_quotas` (`NUMERIC(6,2)`), `current_monthly_value` (`NUMERIC(12,2)`), `current_charges_benefits_monthly` (`NUMERIC(12,2) DEFAULT 0.00`), `clt_benefit_plan_id` (FK nullable), `clt_yearly_schedule` (`JSONB` — Ano 1..4 `hourly_rate`, `monthly_hours`, `salary`, `charges`)
+  - `start_date`, `end_date`, `status` (`AWAITING_NOMINEE | REQUESTED | ACTIVE | EXHAUSTED | CANCELLED`), `notes`.
+- **`hr_position_lineage`** *(rastreamento append-only de reformulações: `QUOTA_ADJUST`, `VALUE_ADJUST`, `CONVERT`, `SPLIT`, `NEW_FROM_REMAINDER`)*:
+  - `id`, `amendment_id` (FK), `operation_type`, `source_position_id` (FK nullable), `target_position_id` (FK nullable), `delta_quotas`, `previous_value`, `new_value`, `effective_month`, `reason`, `created_at`.
+- **`hr_assignments`** *(atribuição, workflow e substituição de bolsista/CLT)*:
+  - `id`, `position_id` (FK), `member_id` (FK), `ccp_code` (ex.: `CCP.75`), `start_date`, `planned_end_date`, `actual_end_date`, `allocated_quotas` (`NUMERIC(6,2)`), `monthly_value_override` (`NUMERIC(12,2)`), `weekly_hours_override`, `status` (`REQUESTED | ACTIVE | SUSPENDED | ENDED | CANCELLED`), `handler_note`, `end_reason`, `replaced_by_assignment_id` (FK → `hr_assignments`, encadeando Aluno A → Aluno B), `notes`.
+  - **Índice Único Parcial:** `UNIQUE (position_id) WHERE status IN ('REQUESTED', 'ACTIVE')` *(1 titular ativo por vaga, mas o mesmo membro pode ocupar múltiplas vagas distintas simultaneamente!)*.
 
 ---
 
-### 2.4 Módulo `billing` — Livro-Razão Incremental Mensal de Pagamentos
+### 2.4 Módulo `billing` — Livro-Razão Incremental Mensal e Despesas de Rubricas
 
-#### `scholarship_payments` (Ledger Contábil Mensal — Imutável após `PAID`)
-| Coluna | Tipo | Restrições | Descrição |
-| :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Identificador único |
-| `project_id` | `UUID` | `FK -> projects(id) ON DELETE RESTRICT NOT NULL` | Projeto (desnormalização intencional para queries contábeis rápidas) |
-| `grant_id` | `UUID` | `FK -> scholarship_grants(id) ON DELETE RESTRICT NOT NULL` | Bolsa/cota |
-| `assignment_id` | `UUID` | `FK -> scholarship_assignments(id) ON DELETE RESTRICT NOT NULL` | Atribuição do aluno naquela competência |
-| `member_id` | `UUID` | `FK -> members(id) ON DELETE RESTRICT NOT NULL` | Beneficiário naquela competência |
-| `reference_month` | `DATE` | `NOT NULL CHECK (EXTRACT(DAY FROM reference_month) = 1)` | Competência mensal (`YYYY-MM-01`) |
-| `entry_kind` | `VARCHAR(16)` | `NOT NULL DEFAULT 'REGULAR'` | `REGULAR \| ADJUSTMENT \| REVERSAL` |
-| `parent_payment_id` | `UUID` | `FK -> scholarship_payments(id) NULL` | Obrigatório quando `entry_kind IN ('ADJUSTMENT', 'REVERSAL')` |
-| `quota_fraction` | `NUMERIC(4,2)` | `NOT NULL DEFAULT 1.00` | Fração de cota consumida (`1.00`, `0.50`, ou negativa em `REVERSAL`) |
-| `amount` | `NUMERIC(12,2)` | `NOT NULL` | **Snapshot imutável** do valor pago/ajustado na competência |
-| `currency` | `CHAR(3)` | `NOT NULL DEFAULT 'BRL'` | Moeda |
-| `status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'PLANNED'` | `PLANNED \| APPROVED \| PAID \| CANCELLED` |
-| `paid_at` | `TIMESTAMPTZ` | `NULL` | Data efetiva de pagamento |
-| `payment_ref` | `VARCHAR(128)` | `NULL` | Comprovante / lote bancário / nº ordem COPPETEC |
-| `notes` | `TEXT` | `NULL` | Justificativa de pagamento/estorno |
-| `created_at` / `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Timestamps |
-
-- **Índice Único Parcial:** `UNIQUE (assignment_id, reference_month) WHERE entry_kind = 'REGULAR' AND status != 'CANCELLED'` (impede pagamento duplicado da mesma bolsa no mesmo mês).
-- **Invariante de Domínio:**
-  - `consumed_quotas(grant) = SUM(quota_fraction)` onde `status IN ('APPROVED', 'PAID')` (incluindo estornos negativos) — **SEMPRE `<= grant.total_quotas`**!
-  - Registro com `status = 'PAID'` nunca pode ter `amount`, `quota_fraction`, `member_id` ou `reference_month` editados.
+- **`hr_payments`** *(ledger contábil mensal de Bolsas + CLT — imutável após `PAID`)*:
+  - `id`, `project_id`, `funding_source_id`, `position_id`, `assignment_id`, `member_id`, `ccp_code`
+  - `reference_month` (`DATE`, dia `= 1`), `entry_kind` (`REGULAR | ADJUSTMENT | REVERSAL`), `parent_payment_id` (FK nullable)
+  - `quota_fraction` (`NUMERIC(4,2)`), `base_amount` (`NUMERIC(12,2)`), `charges_benefits_amount` (`NUMERIC(12,2)`), `total_amount` (`NUMERIC(12,2)`), `currency`
+  - `status` (`PLANNED | APPROVED | PAID | CANCELLED`), `paid_at`, `payment_ref`, `notes`.
+  - **Índice Único Parcial:** `UNIQUE (assignment_id, reference_month) WHERE entry_kind = 'REGULAR' AND status != 'CANCELLED'`.
+  - **Invariante:** `SUM(quota_fraction) WHERE status IN ('APPROVED', 'PAID') <= hr_positions.total_quotas`.
+- **`budget_expenses`** *(execução de rubricas não-RH: equipamentos, serviços, diárias, DOA/CIP)*:
+  - `id`, `project_id`, `funding_source_id`, `budget_item_id`, `installment_number`, `description`, `amount` (`NUMERIC(14,2)`), `status` (`PLANNED | COMMITTED | PAID | CANCELLED`), `invoice_ref`, `paid_at`, `notes`.
 
 ---
 
@@ -547,8 +476,20 @@ Todas as chaves primárias UUID usam `UUID` (`gen_random_uuid()` / Python `uuid.
 
 ---
 
-### 2.7 Módulo `audit` — Autenticação, API Keys e Auditoria
+### 2.7 Módulo `communications` — Histórico de E-mails (`email_dispatches`)
+- **`email_dispatches`**: `id` (`UUID PK`), `sent_by_user_id` (`FK -> users_auth`), `dispatch_type` (`MANUAL_BROADCAST | WELCOME_ONBOARDING | PREG_NOTIFICATION | EXPIRATION_ALERT | TEST_EMAIL`), `subject` (`VARCHAR(255)`), `body_preview` (`TEXT`, sanitizado sem segredos), `audience_filter_json` (`JSONB`), `recipient_count` (`INTEGER`), `recipients_json` (`JSONB`), `delivery_mode` (`BCC | TO`), `status` (`QUEUED | SENT | PARTIAL_FAILED | FAILED`), `error_summary` (`TEXT`), `created_at`, `sent_at`.
 
+---
+
+### 2.8 Módulo `admin` — Integrações Cifradas, Autenticação, API Keys e Auditoria
+
+- **`integration_configs`** *(endpoints externos configuráveis na aba Admin)*:
+  - `provider_key` (`VARCHAR(32) PK`: `ldap | kerberos_api | openvpn_api | smtp_google`)
+  - `config_json` (`JSONB NOT NULL DEFAULT '{}'` — URI, realm, portas, `base_dn`, `sender_email`, timeouts)
+  - `secrets_encrypted` (`TEXT NULL` — JSON de segredos cifrado via Fernet com `SETTINGS_ENCRYPTION_KEY`)
+  - `is_enabled` (`BOOLEAN NOT NULL DEFAULT TRUE`)
+  - `last_tested_at` (`TIMESTAMPTZ NULL`), `last_test_status` (`VARCHAR(16)` `OK | ERROR | MOCK`), `last_test_message` (`TEXT`)
+  - `updated_by_user_id` (`UUID FK -> users_auth`), `updated_at` (`TIMESTAMPTZ`).
 - **`users_auth`**: `id`, `member_id` (FK unique nullable), `username` (unique), `email` (unique), `password_hash` (Argon2id), `auth_provider` (`LOCAL | LDAP`), `role` (`ADMIN | PROFESSOR | MEMBER`), `is_active`, `last_login_at`.
 - **`api_keys`**: `id`, `user_id` (FK), `name`, `key_prefix`, `key_hash` (`CHAR(64)` SHA-256 unique), `scopes` (`JSONB`), `expires_at`, `revoked_at`, `last_used_at`.
 - **`audit_logs`**: `id` (`BIGSERIAL PK`), `created_at`, `actor_user_id`, `actor_label`, `source` (`web | cli | sync | system`), `entity_type`, `entity_id`, `action`, `before_json` (`JSONB`), `after_json` (`JSONB`).

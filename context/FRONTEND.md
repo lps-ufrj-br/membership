@@ -38,34 +38,39 @@ frontend/
 │   ├── assets/
 │   │   └── glance_theme.css     # Tokens visuais, tipografia, sidebar responsiva e badges
 │   ├── components/
-│   │   ├── navbar.py            # Barra superior com badge DEV/PROD, notificações e menu do usuário
-│   │   ├── sidebar.py           # Menu lateral retrátil filtrado por RBAC
-│   │   ├── breadcrumbs.py       # Trilha de navegação (Início > Módulo > Detalhe)
-│   │   ├── status_badge.py      # Badges padronizados (ACTIVE, VALID, PENDING, LOCKED, REVOKED...)
-│   │   ├── credential_modal.py  # Modal de exibição única de senha/download .ovpn
-│   │   └── error_alert.py       # Tradução amigável de erros API (401, 403, 409, 422)
+│   │   ├── navbar.py              # Barra superior com badge DEV/PROD, botão Enviar E-mail, alertas e usuário
+│   │   ├── sidebar.py             # Menu lateral retrátil filtrado por RBAC
+│   │   ├── breadcrumbs.py         # Trilha de navegação (Início > Módulo > Detalhe)
+│   │   ├── status_badge.py        # Badges padronizados
+│   │   ├── credential_modal.py    # Modal de exibição única de senha/download .ovpn
+│   │   ├── email_composer_modal.py# Modal global "Enviar E-mail" (público + título + texto + preview)
+│   │   └── error_alert.py         # Tradução amigável de erros API (401, 403, 409, 422)
 │   └── pages/
-│       ├── login.py             # /login
-│       ├── dashboard.py         # / (Hero busca global GLANCE + KPIs + gráficos + alertas)
+│       ├── login.py               # /login
+│       ├── dashboard.py           # / (Hero busca global GLANCE + KPIs + gráficos + alertas)
 │       ├── membership/
-│       │   ├── members.py       # /membership/members
-│       │   ├── member_detail.py # /membership/members/<username>
-│       │   ├── preg.py          # /membership/preg
-│       │   └── titles.py        # /membership/titles (catálogo de títulos customizáveis)
+│       │   ├── members.py         # /membership/members
+│       │   ├── member_detail.py   # /membership/members/<username>
+│       │   ├── preg.py            # /membership/preg
+│       │   └── titles.py          # /membership/titles
 │       ├── projects/
-│       │   ├── projects.py      # /projects (lista de projetos + orçamento + cotas)
-│       │   ├── project_detail.py# /projects/<code> (equipe N:N, bolsas, reformulações, publicações)
-│       │   └── scholarships.py  # /projects/scholarships (cotas, atribuições e substituições)
+│       │   ├── projects.py        # /projects (projetos multi-fonte + sumário)
+│       │   ├── project_detail.py  # /projects/<code> (fontes, parcelas, rubricas, vagas RH, reformulações)
+│       │   └── positions.py       # /projects/positions (Bolsas + CLT + workflow + substituições)
 │       ├── billing/
-│       │   ├── overview.py      # /billing (previsto x empenhado x executado x saldo + burn-rate)
-│       │   └── payroll.py       # /billing/payroll (folha mensal incremental, estornos e exportação)
+│       │   ├── overview.py        # /billing (Contratado x Consumido x Empenhado x Resto + burn-rate)
+│       │   └── payroll.py         # /billing/payroll (folha mensal incremental, estornos e exportação)
 │       ├── hpc/
-│       │   ├── accounts.py      # /hpc/accounts (Cluster Caloba + reconciliação de drift)
-│       │   └── vpn.py           # /hpc/vpn (Credenciais OpenVPN)
+│       │   ├── cluster.py         # /hpc/cluster (Cluster Caloba + reconciliação de drift)
+│       │   └── vpn.py             # /hpc/vpn (Credenciais OpenVPN)
 │       ├── publications/
-│       │   └── catalog.py       # /publications (Artigos, Conferências e Teses + BibTeX)
-│       └── audit/
-│           └── logs.py          # /audit (Trilha imutável + visualizador de diff JSON)
+│       │   └── catalog.py         # /publications (Artigos, Conferências e Teses + BibTeX)
+│       ├── communications/
+│       │   └── email_center.py    # /communications (Enviar E-mail + Histórico de disparos)
+│       └── admin/
+│           ├── integrations.py    # /admin/integrations (Endpoints LDAP, Kerberos, OpenVPN, Google SMTP)
+│           ├── users.py           # /admin/users (Usuários do portal + API Keys)
+│           └── audit.py           # /admin/audit (Trilha imutável + diff JSON)
 └── tests/
     └── test_frontend_smoke.py
 ```
@@ -82,14 +87,14 @@ frontend/
 | `/membership/members/<username>` | `membership` | Titular, Orientador, `ADMIN` |
 | `/membership/preg` | `membership` | `PROFESSOR`, `ADMIN` |
 | `/membership/titles` | `membership` | `ADMIN` (leitura para todos) |
-| `/projects` | `projects` | `ADMIN`, `PROFESSOR`, `MEMBER` (leitura) |
-| `/projects/<code>` | `projects` | Coordenador, Membros do projeto, `ADMIN` |
-| `/projects/scholarships` | `projects` | `ADMIN`, `PROFESSOR` (seus projetos) |
+| `/projects` e `/projects/<code>` | `projects` | Coordenador, Membros do projeto, `ADMIN` |
+| `/projects/positions` | `projects` | `ADMIN`, `PROFESSOR` (seus projetos) |
 | `/billing` e `/billing/payroll` | `billing` | `ADMIN`, `PROFESSOR` (somente projetos que coordena) |
-| `/hpc/accounts` | `hpc` | `ADMIN` (leitura de orientandos para `PROFESSOR`) |
-| `/hpc/vpn` | `hpc` | `ADMIN` (leitura de orientandos para `PROFESSOR`) |
+| `/hpc/cluster` e `/hpc/vpn` | `hpc` | `ADMIN` (leitura de orientandos para `PROFESSOR`) |
 | `/publications` | `publications` | Todos autenticados (+ modo público opcional) |
-| `/audit` | `audit` | `ADMIN` |
+| `/communications` | `communications` | `ADMIN` (qualquer público), `PROFESSOR` (seus grupos/projetos) |
+| `/admin/integrations` | `admin` | `ADMIN` *(Endpoints LDAP, Kerberos, OpenVPN, Google SMTP)* |
+| `/admin/users` e `/admin/audit` | `admin` | `ADMIN` |
 
 ---
 

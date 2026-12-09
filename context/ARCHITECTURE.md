@@ -1,19 +1,20 @@
 # Arquitetura do Sistema (`ARCHITECTURE.md`)
 
-O **LPS Membership** segue **Arquitetura Hexagonal (Ports & Adapters)** + **Domain-Driven Design (DDD)** organizados como um **Monólito Modular por Serviço/Domínio** (`membership`, `projects`, `billing`, `hpc`, `publications`, `audit`), com **separação estrita entre Backend e Frontend** — inspirado diretamente na arquitetura padronizada do **CERN GLANCE** (*CHEP 2023 — ALICE, ATLAS e LHCb*).
+O **LPS Membership** segue **Arquitetura Hexagonal (Ports & Adapters)** + **Domain-Driven Design (DDD)** organizados como um **Monólito Modular por Serviço/Domínio** (`membership`, `projects`, `billing`, `hpc`, `publications`, `communications`, `admin`), com **separação estrita entre Backend e Frontend** — inspirado diretamente na arquitetura padronizada do **CERN GLANCE** (*CHEP 2023 — ALICE, ATLAS e LHCb*).
 
 ---
 
 ## 1. Por que Segregar em Pastas por Serviço (Monólito Modular)?
 
-Em vez de espalhar um mesmo domínio em camadas globais distantes (`routers/`, `services/`, `models/` misturando tudo), **cada serviço de negócio vive em sua própria pasta isolada**:
+Em vez de espalhar um mesmo domínio em camadas globais distantes (`routers/`, `services/`, `models/` misturando tudo), **cada serviço de negócio vive em sua própria pasta isolada** (com sua própria SPEC em [`specs/`](specs/)):
 
-- **`membership/`** — pessoas, **títulos (acadêmicos e customizáveis)**, institutos, grupos, agências, vínculos e pré-registros (`PREG`).
-- **`projects/`** — projetos de P&D, equipes N:N (múltiplos projetos por aluno/professor), **reformulações/aditivos**, modalidades de bolsa, **bolsas com cotas fixas** e histórico de atribuição/substituição de bolsistas.
-- **`billing/`** — **livro-razão incremental mensal** de cotas e pagamentos, reajustes não-retroativos, estornos, resumo financeiro (previsto × empenhado × executado × saldo) e relatórios de prestação de contas.
-- **`hpc/`** — contas do cluster HPC (Caloba: LDAP/Kerberos/SLURM), credenciais OpenVPN (`openvpn_api`), jobs e reconciliação de drift.
-- **`publications/`** — artigos, conferências, teses/dissertações/TCCs, autoria ordenada, vínculo com projetos e exportação BibTeX/CSV.
-- **`audit/`** — usuários de autenticação, API Keys e trilha imutável de auditoria.
+- **`membership/`** ([`SPEC_MEMBERSHIP.md`](specs/SPEC_MEMBERSHIP.md)) — pessoas, **títulos (acadêmicos e customizáveis)**, institutos, grupos, agências, vínculos e pré-registros (`PREG`).
+- **`projects/`** ([`SPEC_PROJECTS.md`](specs/SPEC_PROJECTS.md)) — projetos **multi-fonte** (contas COPPETEC), parcelas anuais, rubricas orçamentárias, equipes N:N, **vagas RH (Bolsas + CLT)** e **reformulações** (`Split`, `Convert`, `Sobra`, `Complementação`).
+- **`billing/`** ([`SPEC_BILLING.md`](specs/SPEC_BILLING.md)) — **livro-razão incremental mensal** (`hr_payments` + `budget_expenses`), reajustes não-retroativos, estornos, saldo (`Contratado × Consumido × Empenhado × Resto`) e prestação de contas.
+- **`hpc/`** ([`SPEC_CLUSTER.md`](specs/SPEC_CLUSTER.md) + [`SPEC_VPN.md`](specs/SPEC_VPN.md)) — contas do cluster HPC (Caloba: LDAP/Kerberos/SLURM via `auth_api`), credenciais OpenVPN (`openvpn_api`), jobs e reconciliação de drift.
+- **`publications/`** ([`SPEC_PUBLICATIONS.md`](specs/SPEC_PUBLICATIONS.md)) — artigos, conferências, teses/dissertações/TCCs, autoria ordenada, vínculo com projetos e exportação BibTeX/CSV.
+- **`communications/`** ([`SPEC_COMMUNICATIONS.md`](specs/SPEC_COMMUNICATIONS.md)) — disparo de e-mails institucionais via **`cluster@lps.ufrj.br` (Google SMTP)** com seletor de público (todos, grupos, projetos, categorias/títulos, indivíduos), preview e histórico `email_dispatches`.
+- **`admin/`** ([`SPEC_ADMIN.md`](specs/SPEC_ADMIN.md)) — configuração cifrada (Fernet) e teste de conexão dos endpoints (**LDAP**, **Kerberos/`auth_api`**, **OpenVPN**, **Google E-mail**), usuários do portal, API Keys e auditoria imutável (`audit_logs`).
 
 **Vantagens práticas para o LPS:**
 1. **Alta coesão e manutenção simples:** tudo sobre HPC (entidades, regras, casos de uso, adaptadores LDAP/VPN, rotas e schemas) está dentro de `backend/app/modules/hpc/`.
@@ -43,25 +44,27 @@ flowchart LR
         MOD_M["modules/membership/\n(Pessoas, Títulos, Vínculos, PREG)"]
         MOD_PR["modules/projects/\n(Projetos, Equipes N:N, Cotas de Bolsas, Reformulações)"]
         MOD_B["modules/billing/\n(Ledger Mensal, Saldo/Burn-Rate, Prestação de Contas)"]
-        MOD_H["modules/hpc/\n(Contas HPC Caloba, VPN, Sync)"]
+        MOD_H["modules/hpc/\n(Cluster Caloba + OpenVPN + Drift)"]
         MOD_P["modules/publications/\n(Artigos, Conferências, Teses)"]
-        MOD_A["modules/audit/\n(Auditoria, Auth Users, API Keys)"]
+        MOD_C["modules/communications/\n(Envio de E-mails + Público-Alvo)"]
+        MOD_A["modules/admin/\n(Endpoints, Auth, API Keys, Auditoria)"]
 
         CORE --- MOD_M
         CORE --- MOD_PR
         CORE --- MOD_B
         CORE --- MOD_H
         CORE --- MOD_P
+        CORE --- MOD_C
         CORE --- MOD_A
     end
 
     SDK -->|"HTTP/JSON (REST /api/v1)"| CORE
 
-    subgraph Infra["Persistência e Infraestrutura LPS"]
-        PG[("PostgreSQL 16\n(SSOT)")]
-        AUTH["auth-server (146.164.147.3)\nauthenticator/server/ (auth_api REST)\n├─ OpenLDAP (ldapi:///)\n└─ MIT Kerberos (kadmin.local)"]
-        VPN["vpn-server (146.164.147.6)\nopenvpn/server/ (openvpn_api REST)\n└─ EasyRSA / OpenVPN"]
-        SMTP["SMTP Relay\n(cluster@lps.ufrj.br)"]
+    subgraph Infra["Persistência e Infraestrutura LPS (Configurável na Aba Admin)"]
+        PG[("PostgreSQL 16\n(SSOT + integration_configs cifradas)")]
+        AUTH["auth-server (146.164.147.3)\n├─ OpenLDAP (ldap3 / ldapi)\n└─ MIT Kerberos (auth_api REST)"]
+        VPN["vpn-server (146.164.147.6)\nopenvpn/server/ (openvpn_api REST)"]
+        SMTP["Google Workspace SMTP\n(cluster@lps.ufrj.br)"]
     end
 
     MOD_M --> PG
@@ -69,10 +72,14 @@ flowchart LR
     MOD_B --> PG
     MOD_H --> PG
     MOD_P --> PG
+    MOD_C --> PG
     MOD_A --> PG
     MOD_H --> AUTH
     MOD_H --> VPN
-    CORE --> SMTP
+    MOD_C --> SMTP
+    MOD_A -.testa conexão.-> AUTH
+    MOD_A -.testa conexão.-> VPN
+    MOD_A -.testa conexão.-> SMTP
 ```
 
 ---
@@ -132,12 +139,18 @@ membership/
 │   │       │   ├── infrastructure/     # orm.py, repository.py
 │   │       │   ├── schemas.py
 │   │       │   └── router.py           # /api/v1/publications, /api/v1/public/publications
-│   │       └── audit/
-│   │           ├── domain/             # entities.py, ports.py
-│   │           ├── application/        # use_cases.py (record_audit, auth, api_keys)
-│   │           ├── infrastructure/     # orm.py, repository.py
+│   │       ├── communications/
+│   │       │   ├── domain/             # entities.py (EmailDispatch, AudienceFilter), ports.py (MailerPort)
+│   │       │   ├── application/        # audience_resolver.py, send_email.py, templates.py
+│   │       │   ├── infrastructure/     # orm.py, repository.py, google_smtp.py, mock_mailer.py
+│   │       │   ├── schemas.py
+│   │       │   └── router.py           # /api/v1/communications/preview-recipients, /send, /dispatches
+│   │       └── admin/
+│   │           ├── domain/             # entities.py (IntegrationConfig, AuditEntry, AuthUser, ApiKey)
+│   │           ├── application/        # integrations.py (save + test), users_auth.py, api_keys.py, audit.py
+│   │           ├── infrastructure/     # orm.py, repository.py, crypto.py (Fernet)
 │   │           ├── schemas.py
-│   │           └── router.py           # /api/v1/auth/*, /api/v1/audit-logs
+│   │           └── router.py           # /api/v1/auth/*, /api/v1/admin/integrations/*, /api/v1/audit-logs
 │   └── tests/
 │
 ├── api/                                # SDK Python (`membership_api`) + CLI Typer (`lps-member`)
@@ -150,11 +163,12 @@ membership/
 │   │   └── cli/                        # Subcomandos espelhando os módulos
 │   │       ├── __init__.py             # Root Typer app (`lps-member`)
 │   │       ├── membership.py           # member, title, enrollment, preg
-│   │       ├── projects.py             # project, scholarship
-│   │       ├── billing.py              # billing (payroll, summary, report)
-│   │       ├── hpc.py                  # hpc, vpn, sync
+│   │       ├── projects.py             # project, position, scholarship
+│   │       ├── billing.py              # billing (payroll, expenses, summary, report)
+│   │       ├── hpc.py                  # cluster, vpn, sync
 │   │       ├── publications.py         # pub
-│   │       └── audit.py                # auth, audit
+│   │       ├── communications.py       # mail (preview, send, history)
+│   │       └── admin.py                # auth, integration, audit
 │   └── tests/
 │
 └── frontend/                           # Plotly Dash (Multi-página estilo GLANCE)
@@ -162,17 +176,18 @@ membership/
     ├── Dockerfile
     ├── pyproject.toml
     ├── app/
-    │   ├── main.py                     # Shell (Navbar + Sidebar + Breadcrumbs)
-    │   ├── components/                 # Componentes reutilizáveis
+    │   ├── main.py                     # Shell (Navbar + Sidebar + Breadcrumbs + Modal Enviar E-mail)
+    │   ├── components/                 # Componentes reutilizáveis (incl. email_composer_modal.py)
     │   └── pages/                      # Espelhando os módulos
     │       ├── login.py
     │       ├── dashboard.py
     │       ├── membership/             # members.py, member_detail.py, preg.py, titles.py
-    │       ├── projects/               # projects.py, project_detail.py, scholarships.py
+    │       ├── projects/               # projects.py, project_detail.py, positions.py
     │       ├── billing/                # overview.py, payroll.py
-    │       ├── hpc/                    # accounts.py, vpn.py
+    │       ├── hpc/                    # cluster.py, vpn.py
     │       ├── publications/           # catalog.py
-    │       └── audit/                  # logs.py
+    │       ├── communications/         # email_center.py
+    │       └── admin/                  # integrations.py, users.py, audit.py
     └── tests/
 ```
 
@@ -231,11 +246,12 @@ Todas as rotas retornam envelope padrão de erro (`{"error_code": "...", "detail
 | Módulo | Rotas Principais |
 | :--- | :--- |
 | **Core** | `GET /health`, `GET /ready` |
-| **`audit` / Auth** | `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `GET/POST/DELETE /api/v1/auth/api-keys`, `GET /api/v1/audit-logs` |
-| **`membership`** | `GET/POST/PATCH /api/v1/institutes`, `/research-groups`, `/funding-agencies`, **`/titles`**<br>`GET/POST /api/v1/members`, `GET/PATCH /api/v1/members/{id}`, **`GET/POST/DELETE /api/v1/members/{id}/titles`**<br>`GET/POST /api/v1/members/{id}/enrollments`, `PATCH /api/v1/enrollments/{id}`<br>`GET/POST /api/v1/pre-registrations`, `POST /api/v1/pre-registrations/{id}/{approve\|reject}` |
-| **`projects`** | `GET/POST/PATCH /api/v1/projects`, `GET/POST/PATCH/DELETE /api/v1/projects/{id}/members`<br>`GET/POST /api/v1/projects/{id}/amendments` *(reformulações/aditivos)*<br>`GET/POST/PATCH /api/v1/scholarship-types`<br>`GET/POST/PATCH /api/v1/scholarships/grants`, `GET/POST/PATCH /api/v1/scholarships/assignments`, `POST /api/v1/scholarships/assignments/{id}/substitute` |
-| **`billing`** | `GET/POST /api/v1/billing/payments`, `POST /api/v1/billing/payroll/generate`, `POST /api/v1/billing/payments/{id}/{approve\|mark-paid\|reverse}`<br>`GET /api/v1/billing/projects/{id}/summary`, `GET /api/v1/billing/reports/accounting.{csv\|json}` |
-| **`hpc`** | `GET /api/v1/hpc/accounts`, `POST /api/v1/members/{id}/hpc`, `PATCH /api/v1/hpc/accounts/{id}`, `POST /api/v1/hpc/accounts/{id}/{lock\|unlock\|reset-password\|revoke}`<br>`GET /api/v1/hpc/vpn`, `POST /api/v1/members/{id}/vpn`, `POST /api/v1/hpc/vpn/{id}/recreate`, `DELETE /api/v1/hpc/vpn/{id}`<br>`POST /api/v1/hpc/reconcile`, `GET /api/v1/hpc/jobs` |
+| **`admin` / Auth** | `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `GET/POST/DELETE /api/v1/auth/api-keys`<br>`GET/PUT /api/v1/admin/integrations/{ldap\|kerberos_api\|openvpn_api\|smtp_google}`, `POST /api/v1/admin/integrations/{provider}/test`<br>`GET/POST/PATCH /api/v1/admin/users`, `GET /api/v1/audit-logs` |
+| **`communications`** | `POST /api/v1/communications/preview-recipients`, `POST /api/v1/communications/send`, `GET /api/v1/communications/dispatches` |
+| **`membership`** | `GET/POST/PATCH /api/v1/institutes`, `/research-groups`, `/funding-agencies`, `/titles`<br>`GET/POST /api/v1/members`, `GET/PATCH /api/v1/members/{id}`, `GET/POST/DELETE /api/v1/members/{id}/titles`<br>`GET/POST /api/v1/members/{id}/enrollments`, `PATCH /api/v1/enrollments/{id}`<br>`GET/POST /api/v1/pre-registrations`, `POST /api/v1/pre-registrations/{id}/{approve\|reject}` |
+| **`projects`** | `GET/POST/PATCH /api/v1/projects`, `/projects/{id}/funding-sources`, `/projects/{id}/installments`, `/projects/{id}/budget-items`, `/projects/{id}/members`<br>`GET/POST /api/v1/projects/{id}/amendments` *(reformulações: adjust, convert, split, remainder)*<br>`GET/POST/PATCH /api/v1/scholarship-types`, `/clt-benefit-plans`<br>`GET/POST/PATCH /api/v1/projects/positions`, `/projects/assignments`, `POST /api/v1/projects/assignments/{id}/substitute` |
+| **`billing`** | `GET/POST /api/v1/billing/payments`, `POST /api/v1/billing/payroll/generate`, `POST /api/v1/billing/payments/{id}/{approve\|mark-paid\|reverse}`<br>`GET/POST/PATCH /api/v1/billing/expenses` *(rubricas não-RH)*<br>`GET /api/v1/billing/projects/{id}/summary`, `GET /api/v1/billing/reports/accounting.{csv\|json\|xlsx}` |
+| **`hpc`** | `GET /api/v1/hpc/cluster/accounts`, `POST /api/v1/members/{id}/cluster`, `PATCH /api/v1/hpc/cluster/accounts/{id}`, `POST /api/v1/hpc/cluster/accounts/{id}/{lock\|unlock\|reset-password\|revoke}`<br>`GET /api/v1/hpc/vpn`, `POST /api/v1/members/{id}/vpn`, `POST /api/v1/hpc/vpn/{id}/recreate`, `DELETE /api/v1/hpc/vpn/{id}`<br>`POST /api/v1/hpc/reconcile`, `GET /api/v1/hpc/jobs` |
 | **`publications`** | `GET/POST /api/v1/publications`, `GET/PATCH/DELETE /api/v1/publications/{id}`, `PUT /api/v1/publications/{id}/authors`, `GET /api/v1/publications/export/{bibtex\|csv}`<br>`GET /api/v1/public/publications`, `GET /api/v1/public/research-groups` |
 
 ---

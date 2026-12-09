@@ -19,11 +19,12 @@ api/
 │   └── cli/
 │       ├── __init__.py         # App raiz Typer (`lps-member`)
 │       ├── membership.py       # member, title, enrollment, preg
-│       ├── projects.py         # project, scholarship
-│       ├── billing.py          # billing (payroll, summary, report)
-│       ├── hpc.py              # hpc, vpn, sync
+│       ├── projects.py         # project, position, scholarship
+│       ├── billing.py          # billing (payroll, expenses, summary, report)
+│       ├── hpc.py              # cluster, vpn, sync
 │       ├── publications.py     # pub
-│       └── audit.py            # auth, audit
+│       ├── communications.py   # mail (preview, send, history)
+│       └── admin.py            # auth, integration, audit
 └── tests/
     └── test_cli_and_sdk.py
 ```
@@ -153,8 +154,27 @@ lps-member pub export --format bibtex [--author maria.silva] [--year-from 2024] 
 lps-member pub export --format csv [--group atlas] -o publicacoes.csv
 ```
 
-### 3.7 Auditoria (`audit`)
+### 3.7 Comunicações / E-mail (`communications`)
 ```bash
+# Preview de destinatários antes de disparar
+lps-member mail preview --group atlas --project LPS-MEND-2026
+lps-member mail preview --all-active
+
+# Enviar e-mail via cluster@lps.ufrj.br (BCC por padrão)
+lps-member mail send --group atlas --subject "Manutenção programada Caloba" --body-file aviso.md
+lps-member mail send --project LPS-MEND-2026 --subject "Reunião de acompanhamento" --body "Sexta às 14h."
+lps-member mail history [--limit 20]
+```
+
+### 3.8 Admin — Integrações & Auditoria (`admin`)
+```bash
+lps-member admin integration list
+lps-member admin integration set ldap --uri ldap://146.164.147.3 --base-dn dc=lps,dc=ufrj,dc=br
+lps-member admin integration set kerberos_api --url http://146.164.147.3:8081 --realm LPS.UFRJ.BR
+lps-member admin integration set openvpn_api --url http://146.164.147.6:8080
+lps-member admin integration set smtp_google --sender cluster@lps.ufrj.br --host smtp.gmail.com --port 587
+lps-member admin integration test <ldap|kerberos_api|openvpn_api|smtp_google> [--to admin@lps.ufrj.br]
+
 lps-member audit list [--entity member] [--actor admin] [--since 2026-12-01] [--limit 50] [--json]
 ```
 

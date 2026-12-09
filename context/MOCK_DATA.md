@@ -89,20 +89,24 @@ Todos os registros utilizam **UUIDs determinísticos** (`uuid.uuid5(NAMESPACE_LP
 4. **`REJECTED` (Histórico):** `teste.incompleto` rejeitado por `prof.silva` com motivo `"Falta definir período da bolsa e grupo de pesquisa"`.
 
 ### 4.4 Projetos, Reformulações, Bolsas e Pagamentos (`projects` + `billing`)
-- **4 Projetos (`projects`):**
-  1. `LPS-ATLAS-2026` (*ATLAS HL-LHC Trigger Upgrade*, coord. `prof.silva`, FAPERJ, `R$ 450.000,00`, `ACTIVE`) — possui **1 Reformulação/Aditivo (`amendment_number=1`)** que adicionou `+6` cotas em uma bolsa existente, reajustou o valor da cota de `R$ 3.100` → `R$ 3.600` (não-retroativo!) e criou 1 nova bolsa (`ATLAS-IC-03`).
+- **4 Projetos Multi-Fonte (`projects` + `project_funding_sources`):**
+  1. `LPS-MEND-2026` (*Projeto Integrado P&D — 2 Fontes*, coord. `prof.silva`, `ACTIVE`) com **2 fontes** (`Petrobras — Conta 27.570` + `EMBRAPII — Conta 27.814`, 4 parcelas anuais, rubricas de Equipamentos/Consultoria/DOA/CIP, vagas de Bolsas + 1 vaga CLT com `Plano 2` e encargos `80.071%`, complementação multi-fonte) e **1 Reformulação (`amendment_number=1`)** que fez **conversão + split** (`R`) e adicionou cotas usando `Resto`.
   2. `LPS-ALICE-2026` (*ALICE Detector Readout & Calibration*, coord. `prof.mendes`, CNPq, `R$ 220.000,00`, `ACTIVE`).
   3. `LPS-SONAR-2026` (*Processamento Acústico Submarino*, coord. `prof.oliveira`, COPPETEC, `R$ 310.000,00`, `ACTIVE`).
   4. `LPS-AI-2026` (*Cluster Telemetry & Foundation Models*, coord. `prof.oliveira`, FAPERJ, `R$ 180.000,00`, `ACTIVE`).
 - **Membros em Múltiplos Projetos (`project_members`):**
-  - `aluno.costa` atua simultaneamente em `LPS-ATLAS-2026` (`STUDENT`, 60%) e `LPS-AI-2026` (`DEVELOPER`, 40%); `prof.silva` coordena `LPS-ATLAS-2026` e colabora em `LPS-AI-2026`.
-- **5 Modalidades de Bolsa (`scholarship_types`):** `CNPQ-IC` (`R$ 700`), `CAPES-MSC` (`R$ 2.100`), `FAPERJ-PHD` (`R$ 3.600`), `COPPETEC-DTI` (`R$ 4.500`), `COPPETEC-COMP` (`R$ 1.200`, complementação).
-- **7 Cotas de Bolsa (`scholarship_grants`) + Atribuições (`scholarship_assignments`) cobrindo TODOS os casos:**
-  - **Substituição real de aluno na mesma bolsa (`ATLAS-PHD-01`, 24 cotas):** `aluno.costa` consumiu **12 cotas** (`PAID`, histórico congelado) e saiu (`end_reason=SUBSTITUTION`) → `diego.santos` assumiu as **12 cotas restantes** (`ACTIVE`, encadeado via `replaced_by_assignment_id`)!
-  - **Aluno com 2 bolsas simultâneas:** `ana.ferreira` possui `ATLAS-PHD-02` (principal) + `AI-COMP-01` (complementação `0.50` cota/mês).
-  - **Bolsa com reformulação de cotas + reajuste de valor (`SONAR-DTI-01`):** 6 parcelas antigas `PAID` a `R$ 4.000` preservadas intactas + parcelas novas a `R$ 4.500`.
-  - **Bolsa esgotada (`ALICE-IC-01`):** `12/12` cotas `EXHAUSTED` (`gabriel.nunes`).
-- **Livro-Razão Mensal (`scholarship_payments`):** ~36 lançamentos distribuídos em 6 competências (`PAID`, `APPROVED`, `PLANNED`) + **1 exemplo de estorno (`REVERSAL`)** demonstrando imutabilidade contábil.
+  - `aluno.costa` atua simultaneamente em `LPS-MEND-2026` (`STUDENT`, 60%) e `LPS-AI-2026` (`DEVELOPER`, 40%); `prof.silva` coordena `LPS-MEND-2026` e colabora em `LPS-AI-2026`.
+- **5 Modalidades de Bolsa + 2 Planos CLT (`scholarship_types` + `clt_benefit_plans`):** `BOLSA_IC`, `BOLSA_MESTRADO`, `BOLSA_DOUTORADO`, `BOLSA_POS_DOC`, `BOLSA_DOUTOR_II` + `PLANO_1` (com VT) e `PLANO_2` (sem VT).
+- **8 Vagas RH (`hr_positions`) + Atribuições (`hr_assignments`) cobrindo TODOS os casos:**
+  - **Substituição real na mesma vaga (`MEND-19`, 24 cotas):** `aluno.costa` consumiu **12 cotas** (`PAID`, congeladas) e saiu (`SUBSTITUTION`) → `diego.santos` assumiu as **12 cotas restantes** (`ACTIVE`, encadeado via `replaced_by_assignment_id`)!
+  - **Vaga aberta aguardando indicação (`MEND-08`):** `status = AWAITING_NOMINEE` (pronta para alocar um aluno na UI!).
+  - **Vaga com pedido em andamento (`MEND-09`):** `status = REQUESTED` (`handler_note = "Pedido realizado (Secretaria)"`).
+  - **Complementação multi-fonte:** `prof.silva` recebe bolsa base na fonte `27.570` + complementação na fonte `27.814` (`complements_position_id`).
+  - **Vaga CLT (`MEND-20`, 40h):** com `Valor HH`, encargos `80.071%`, `Plano 2` e progressão anual Ano 1..4.
+  - **Split/Conversão por reformulação (`CFF-34R` + `CFF-36R`):** derivadas via `hr_position_lineage` de uma vaga cancelada.
+- **Livro-Razão Mensal (`hr_payments` + `budget_expenses`):** ~36 lançamentos distribuídos em 6 competências (`PAID`, `APPROVED`, `PLANNED`) + **1 estorno (`REVERSAL`)** + 4 despesas de Equipamentos/Consultoria.
+- **Integrações Pré-Configuradas (`integration_configs` em modo Mock):** registros iniciais para `ldap`, `kerberos_api`, `openvpn_api` e `smtp_google` (`cluster@lps.ufrj.br`) prontos para testar os botões `[Testar Conexão]` na aba `/admin/integrations`.
+- **Histórico de E-mails (`email_dispatches`):** 3 disparos de exemplo (1 broadcast de grupo `ATLAS`, 1 comunicado de projeto e 1 boas-vindas VPN+HPC).
 
 ### 4.5 Publicações e Teses (12 registros)
 - **3 Artigos em Periódicos (`JOURNAL_ARTICLE`):** 2 `PUBLISHED` (com DOI fictício `10.9999/lps.2025.001` e `10.9999/lps.2026.002`, sendo 1 com coautor externo `Dr. Alex External — CERN`), 1 `SUBMITTED`.
@@ -129,6 +133,7 @@ Com `make demo-up` rodando, o avaliador consegue validar **100% do fluxo em 5 mi
 4. **Emitir / Recriar VPN (`/hpc/vpn`):** emitir VPN para `diego.santos` → testar modal com senha aleatória efêmera + download de `diego.santos.ovpn`.
 5. **Reconciliar Drift (`/hpc/accounts`):** clicar em **Executar Reconciliação de Drift** → confirmar detecção das 3 divergências propositais (`legado.externo`, `rodrigo.alves`, `visitante.antigo`).
 6. **Projetos, Substituição de Bolsa & Billing (`/projects` e `/billing`):** abrir `LPS-ATLAS-2026`, inspecionar o histórico de substituição `aluno.costa (12 cotas) → diego.santos (12 cotas restantes)` em `ATLAS-PHD-01`, revisar o aditivo nº 1, simular a folha mensal em `/billing/payroll` e exportar o CSV de prestação de contas.
-7. **Publicações & BibTeX (`/publications`):** filtrar por `THESIS_PHD`, criar nova publicação vinculada a projeto e baixar `.bib` e `.csv`.
-8. **Auditoria (`/audit`):** inspecionar os novos logs gerados pelas ações acima com diff JSON lado a lado.
-9. **RBAC:** sair, entrar como `prof.silva` (`prof123`) e depois `aluno.costa` (`member123`) confirmando que menus/rotas restritas são ocultados na UI e bloqueados (`403`) no backend.
+7. **Enviar E-mail (`/communications` ou botão `✉️ Enviar E-mail`):** selecionar grupo `ATLAS` + projeto `LPS-MEND-2026`, clicar em **Visualizar Destinatários**, enviar comunicado e conferir o registro em `email_dispatches` e `/api/v1/dev/outbox`.
+8. **Admin — Integrações & Auditoria (`/admin/integrations` e `/admin/audit`):** abrir os 4 cards (`LDAP`, `Kerberos/Auth API`, `OpenVPN`, `Google SMTP`), clicar em **[Testar Conexão]**, salvar uma edição não-sensível e conferir o log sanitizado (sem segredos) no `/admin/audit`.
+9. **Publicações & BibTeX (`/publications`):** filtrar por `THESIS_PHD`, criar nova publicação vinculada a projeto e baixar `.bib` e `.csv`.
+10. **RBAC:** sair, entrar como `prof.silva` (`prof123`) e depois `aluno.costa` (`member123`) confirmando que `/admin/integrations` e `/admin/audit` retornam `403` e que `prof.silva` não pode enviar e-mail para `Todos os Membros Ativos`.

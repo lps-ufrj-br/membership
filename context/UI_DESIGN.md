@@ -47,7 +47,7 @@ Este documento define o **sistema visual, estrutura de navegação, wireframes e
 
 ```text
 +----------------------------------------------------------------------------------+
-| [☰]  [DEV]  LPS Membership ▾                     [🔔 3]  [👤 joao.pinto]  [Sair] |
+| [☰]  [DEV]  LPS Membership ▾    [✉️ Enviar E-mail]  [🔔 3] [👤 admin]  [Sair]    |
 +---------------------+------------------------------------------------------------+
 |  🏠 Início          |  Início > Membros > Maria Silva                            |
 |                     |  --------------------------------------------------------  |
@@ -59,11 +59,11 @@ Este documento define o **sistema visual, estrutura de navegação, wireframes e
 |                     |                                                            |
 |  PROJETOS & BOLSAS  |                                                            |
 |   📁 Projetos       |                                                            |
-|   🎓 Bolsas & Cotas |                                                            |
+|   🎓 Vagas RH/Bolsas|                                                            |
 |   💰 Billing        |                                                            |
 |                     |                                                            |
 |  HPC & REDE         |                                                            |
-|   🖥️ Contas HPC     |                                                            |
+|   🖥️ Cluster (HPC)  |                                                            |
 |   🔐 Credenciais VPN|                                                            |
 |   🔄 Sync & Drift   |                                                            |
 |                     |                                                            |
@@ -71,7 +71,12 @@ Este documento define o **sistema visual, estrutura de navegação, wireframes e
 |   📚 Publicações    |                                                            |
 |      & Teses        |                                                            |
 |                     |                                                            |
+|  COMUNICAÇÃO        |                                                            |
+|   ✉️ Enviar E-mail  |                                                            |
+|                     |                                                            |
 |  ADMIN              |                                                            |
+|   🔌 Integrações    |                                                            |
+|   👤 Usuários & Keys|                                                            |
 |   🛡️ Auditoria      |                                                            |
 +---------------------+------------------------------------------------------------+
 ```
@@ -266,7 +271,69 @@ Início > Billing > Visão Geral & Prestação de Contas
 
 ---
 
-### 4.10 Auditoria (`/audit` — Exclusivo `ADMIN`)
+### 4.10 Envio de E-mail & Comunicações (`/communications` + Botão Global `✉️ Enviar E-mail`)
+
+Acessível pelo botão **`[✉️ Enviar E-mail]`** na Topbar, no Diretório de Membros, na Ficha de Projeto ou na página `/communications`:
+
+```text
+Início > Comunicações > Enviar E-mail Institucional
++----------------------------------------------------------------------------+
+|  ✉️ Enviar E-mail via cluster@lps.ufrj.br (Google SMTP)                     |
++----------------------------------------------------------------------------+
+|  Destinatários (Seleção Combinada):                                        |
+|   [ ] Todos os Membros Ativos (Admin)                                      |
+|   Grupos    : [ ATLAS × ] [ ALICE × ]  [+ Selecionar grupo ▾]              |
+|   Projetos  : [ LPS-MEND-2026 (27.570 / 27.814) × ]  [+ Projeto ▾]         |
+|   Categoria : [ Doutorado × ]  [+ Categoria / Título ▾]                    |
+|   Individuais: [+ Adicionar pessoa...]   Excluir: [+ Excluir pessoa...]    |
+|   -> [👁 Visualizar Destinatários (24 pessoas únicas — envio via BCC)]      |
++----------------------------------------------------------------------------+
+|  Título / Assunto : [ Manutenção programada no cluster Caloba — Sexta 18h ]|
+|  Responder para   : [ cluster@lps.ufrj.br ▾ ]                              |
+|  Mensagem (Texto / Markdown):                                              |
+|  +----------------------------------------------------------------------+  |
+|  | Olá equipe,                                                          |  |
+|  | Informamos que nesta sexta-feira realizaremos atualização do SLURM...|  |
+|  +----------------------------------------------------------------------+  |
+|                                   [Pré-visualizar HTML]  [✉️ Enviar Agora] |
++----------------------------------------------------------------------------+
+|  Histórico Recente de Disparos (email_dispatches):                         |
+|  Data       | Remetente  | Assunto                   | Dest. | Status      |
+|  2026-12-08 | admin      | Boas-vindas VPN + HPC     | 1     | SENT        |
+|  2026-12-05 | prof.silva | Reunião ATLAS — Q4        | 18    | SENT        |
++----------------------------------------------------------------------------+
+```
+
+---
+
+### 4.11 Admin — Integrações & Endpoints (`/admin/integrations`, Exclusivo `ADMIN`)
+
+```text
+Início > Admin > Integrações & Endpoints
++----------------------------------------------------------------------------+
+|  🔌 Configuração de Endpoints Externos     [Modo Atual: DEMO / MOCK]       |
++----------------------------------------------------------------------------+
+|  +-----------------------------------+ +---------------------------------+ |
+|  | 📁 OpenLDAP (auth-server)  [● OK] | | 🔑 Kerberos / Auth API   [● OK] | |
+|  | URI     : ldap://146.164.147.3    | | Realm  : LPS.UFRJ.BR            | |
+|  | Base DN : dc=lps,dc=ufrj,dc=br    | | API URL: http://146.164.147.3:80| |
+|  | Bind DN : cn=admin,dc=lps...      | | API Key: ••••••••••4f9a (salva) | |
+|  | Senha   : •••••••••••• (cifrada)  | | [💾 Salvar]  [🧪 Testar Conexão]| |
+|  | [💾 Salvar]  [🧪 Testar Bind]     | +---------------------------------+ |
+|  +-----------------------------------+                                     |
+|  +-----------------------------------+ +---------------------------------+ |
+|  | 🔐 OpenVPN (vpn-server)    [● OK] | | ✉️ Google E-mail (SMTP)  [● OK] | |
+|  | API URL : http://146.164.147.6:80 | | Host  : smtp.gmail.com : 587    | |
+|  | API Key : ••••••••••8c21 (salva)  | | Conta : cluster@lps.ufrj.br     | |
+|  | CA Pass : •••••••• (opcional)     | | Auth  : App Password (cifrada)  | |
+|  | [💾 Salvar]  [🧪 Testar /health]  | | [💾 Salvar]  [✉️ E-mail Teste]  | |
+|  +-----------------------------------+ +---------------------------------+ |
++----------------------------------------------------------------------------+
+```
+
+---
+
+### 4.12 Auditoria (`/admin/audit` — Exclusivo `ADMIN`)
 
 - Filtros por `Entidade`, `Ação`, `Ator`, `Origem` (`web | cli | sync`) e período.
 - Tabela AG Grid cronológica decrescente; clicar em uma linha abre drawer/modal com visualização lado a lado de **`before_json`** vs **`after_json`** destacando os campos alterados.

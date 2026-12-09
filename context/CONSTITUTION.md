@@ -13,7 +13,8 @@ Inspirado em mais de 20 anos do projeto **CERN GLANCE** (ALICE, ATLAS e LHCb —
 3. **Billing e Prestação de Contas (`billing`):** livro-razão incremental mensal de cotas/pagamentos de bolsas, controle de orçamento (previsto × empenhado × executado × saldo), reajustes não-retroativos, estornos auditáveis e relatórios de prestação de contas.
 4. **Acesso Computacional e Rede (`hpc`):** gerenciamento de contas do cluster HPC (Caloba: OpenLDAP, Kerberos, SLURM) e credenciais OpenVPN (`vpn-server` via `openvpn_api`).
 5. **Produção Científica (`publications`):** registro normalizado de artigos em periódicos, artigos em conferências, teses, dissertações, TCCs, notas técnicas, datasets e software, com autoria ordenada, vínculo opcional a projetos e exportação BibTeX/CSV.
-6. **Governança e Auditoria (`audit`):** autenticação, RBAC e histórico imutável de todas as alterações.
+6. **Comunicação Institucional (`communications`):** disparo auditado de comunicados e notificações via `cluster@lps.ufrj.br` (Google SMTP) com seleção de público (todos, grupos, projetos, categorias/títulos ou indivíduos) e privacidade via BCC.
+7. **Administração, Integrações e Auditoria (`admin` / `audit`):** configuração segura (cifrada em repouso) e teste de conexão dos endpoints externos (LDAP, Kerberos/`auth_api`, OpenVPN, Google SMTP), RBAC, API Keys e histórico imutável de alterações.
 
 ---
 
@@ -42,7 +43,7 @@ Todo o repositório deve padronizar nas tecnologias abaixo (sem proliferação d
 - `backend/` (**FastAPI**) concentra **100% das regras de negócio, autorização (RBAC), validação, persistência, auditoria e integrações externas**.
 
 ### 3.2 Segregação por Módulos de Domínio (Monólito Modular + Hexagonal/DDD)
-Os serviços do sistema são segregados em **pastas verticais por Bounded Context** (`membership`, `projects`, `billing`, `hpc`, `publications`, `audit`) dentro de `backend/app/modules/`, espelhados em `api/` e `frontend/`:
+Os serviços do sistema são segregados em **pastas verticais por Bounded Context** (`membership`, `projects`, `billing`, `hpc`, `publications`, `communications`, `admin`) dentro de `backend/app/modules/`, espelhados em `api/` e `frontend/` (com `hpc/` subdividido internamente em `cluster` e `vpn`, e `admin/` concentrando integrações, auth e auditoria):
 
 - Cada módulo encapsula seu próprio `domain/`, `application/`, `infrastructure/`, `schemas.py` e `router.py`.
 - Dentro de cada módulo, as dependências apontam **sempre para dentro** (`router` → `application` → `domain`; `infrastructure` implementa `Protocol`s do `domain`).
@@ -62,6 +63,7 @@ Os serviços do sistema são segregados em **pastas verticais por Bounded Contex
    - **NUNCA** persistir senhas de usuários HPC, chaves Kerberos, senhas de clientes OpenVPN ou chaves privadas `.ovpn` no PostgreSQL ou em `audit_logs`.
    - Credenciais geradas no provisionamento são exibidas uma única vez sob TLS ou enviadas diretamente por e-mail SMTP e descartadas imediatamente.
    - Senhas do portal usam hash **Argon2id**; API Keys são armazenadas apenas como hash **SHA-256** com prefixo curto para identificação.
+   - Credenciais de endpoints configurados na aba **Admin → Integrações** (`ldap`, `kerberos_api`, `openvpn_api`, `smtp_google`) são cifradas em repouso com **Fernet (AES+HMAC)** usando `SETTINGS_ENCRYPTION_KEY` do ambiente e **nunca** retornadas em texto puro pela API (`write-only`).
 2. **Autenticação Fail-Closed e RBAC:**
    - Todos os endpoints exigem autenticação, exceto os explicitamente marcados como públicos somente leitura (`/health`, `/api/v1/public/*`).
    - Ausência de chave secreta JWT (`JWT_SECRET_KEY`) deve falhar fechado (`503`), nunca liberar acesso.

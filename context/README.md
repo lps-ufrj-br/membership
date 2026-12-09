@@ -8,9 +8,9 @@ Tanto desenvolvedores quanto agentes de IA **DEVEM** consultar estes documentos 
 
 ## Ordem Recomendada de Leitura
 
-1. **[`CONSTITUTION.md`](CONSTITUTION.md)** — Princípios inegociáveis, stack obrigatória (`typer`, `typing`, `pydantic`, `fastapi`, `dash`), arquitetura modular por serviço (`membership`, `projects`, `billing`, `hpc`, `publications`, `audit`), separação estrita Backend/Frontend e invariantes de segurança e imutabilidade contábil.
-2. **[`SPECS.md`](SPECS.md)** — Requisitos funcionais e não-funcionais de cada módulo (incluindo títulos customizáveis, projetos N:N, bolsas por cotas, substituições, reformulações e `billing`), matriz RBAC e roadmap em fases.
-3. **[`ARCHITECTURE.md`](ARCHITECTURE.md)** — Arquitetura Hexagonal + DDD organizada em **Monólito Modular** (`modules/{membership,projects,billing,hpc,publications,audit}`), eventos de domínio, contratos REST `/api/v1/*` e adaptadores externos (`auth_api`, `openvpn_api`).
+1. **[`CONSTITUTION.md`](CONSTITUTION.md)** — Princípios inegociáveis, stack obrigatória (`typer`, `typing`, `pydantic`, `fastapi`, `dash`), arquitetura modular por serviço (`membership`, `projects`, `billing`, `hpc`, `publications`, `communications`, `admin`), separação estrita Backend/Frontend e invariantes de segurança e imutabilidade contábil.
+2. **[`SPECS.md`](SPECS.md)** — Índice mestre das **8 SPECs modulares** em [`specs/`](specs/) (`SPEC_MEMBERSHIP`, `SPEC_PROJECTS`, `SPEC_BILLING`, `SPEC_CLUSTER`, `SPEC_VPN`, `SPEC_PUBLICATIONS`, `SPEC_COMMUNICATIONS`, `SPEC_ADMIN`), matriz RBAC e roadmap em fases.
+3. **[`ARCHITECTURE.md`](ARCHITECTURE.md)** — Arquitetura Hexagonal + DDD organizada em **Monólito Modular**, eventos de domínio, contratos REST `/api/v1/*` e adaptadores externos (`auth_api`, `openvpn_api`, Google SMTP).
 4. **[`DATABASE.md`](DATABASE.md)** — Diagrama ER (PostgreSQL 16), especificação completa das tabelas, índices, `venue_details` em JSONB tipado e política de migrações Alembic.
 5. **[`CLI.md`](CLI.md)** — Especificação do SDK Python (`membership_api`) e da CLI Typer/Rich (`lps-member`).
 6. **[`FRONTEND.md`](FRONTEND.md)** — Arquitetura técnica do portal web em Plotly Dash (multi-página, cliente HTTP puro via `membership_api`, estado e segurança).

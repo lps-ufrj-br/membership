@@ -1,192 +1,227 @@
-# System Architecture (`ARCHITECTURE.md`)
+# Arquitetura do Sistema (`ARCHITECTURE.md`)
 
-**LPS Membership** adopts **Hexagonal Architecture (Ports & Adapters)** combined with **Domain-Driven Design (DDD)** and **strict Backend / Frontend separation**, directly mirroring the modern CERN GLANCE standardized architecture (*CHEP 2023 — ALICE, ATLAS, LHCb*).
+O **LPS Membership** segue **Arquitetura Hexagonal (Ports & Adapters)** + **Domain-Driven Design (DDD)** organizados como um **Monólito Modular por Serviço/Domínio** (`membership`, `hpc`, `publications`, `audit`), com **separação estrita entre Backend e Frontend** — inspirado diretamente na arquitetura padronizada do **CERN GLANCE** (*CHEP 2023 — ALICE, ATLAS e LHCb*).
 
 ---
 
-## 1. High-Level System Topology
+## 1. Por que Segregar em Pastas por Serviço (Monólito Modular)?
+
+Em vez de espalhar um mesmo domínio em camadas globais distantes (`routers/`, `services/`, `models/` misturando tudo), **cada serviço de negócio vive em sua própria pasta isolada**:
+
+- **`membership/`** — pessoas, institutos, grupos, agências, vínculos e pré-registros (`PREG`).
+- **`hpc/`** — contas do cluster HPC (Caloba: LDAP/Kerberos/SLURM), credenciais OpenVPN (`openvpn_api`), jobs e reconciliação de drift.
+- **`publications/`** — artigos, conferências, teses/dissertações/TCCs, autoria ordenada e exportação BibTeX/CSV.
+- **`audit/`** — usuários de autenticação, API Keys e trilha imutável de auditoria.
+
+**Vantagens práticas para o LPS:**
+1. **Alta coesão e manutenção simples:** tudo sobre HPC (entidades, regras, casos de uso, adaptadores LDAP/VPN, rotas e schemas) está dentro de `backend/app/modules/hpc/`.
+2. **Transações ACID e deploy simples:** um único banco PostgreSQL 16 e um `docker-compose.yaml` enxuto (sem complexidade prematura de rede/mensageria entre microserviços).
+3. **Pronto para escalar:** se no futuro `hpc/` ou `publications/` precisar rodar em container próprio, suas fronteiras (Ports + Domain Events) já estão isoladas para extração direta.
+
+---
+
+## 2. Topologia Geral do Sistema
 
 ```mermaid
 flowchart LR
-    subgraph Clients["Clients (Zero Direct DB Access)"]
-        DASH["frontend/ — Plotly Dash\n(Web UI: Sidebar + Breadcrumbs + AG Grid)"]
-        CLI["api/ — lps-member CLI\n(Typer + Rich)"]
-        EXT["External LPS Tools\n(datacenter / play, scripts, CI)"]
+    subgraph Clientes["Clientes (Zero Acesso Direto ao Banco)"]
+        DASH["frontend/ — Plotly Dash\n(Portal Web estilo GLANCE)"]
+        CLI["api/ — CLI lps-member\n(Typer + Rich)"]
+        EXT["Ferramentas Externas LPS\n(datacenter / play, scripts, CI)"]
     end
 
-    SDK["api/membership_api\n(Typed httpx + Pydantic v2 SDK)"]
+    SDK["api/membership_api\n(SDK Tipado httpx + Pydantic v2)"]
 
     DASH --> SDK
     CLI --> SDK
     EXT --> SDK
 
-    subgraph Backend["backend/ — FastAPI REST Server (Hexagonal + DDD)"]
-        HTTP["interfaces/http\n(/api/v1/*, JWT/API-Key RBAC, OpenAPI)"]
-        APP["application/\n(Use Cases, Command/Query DTOs, Event Bus)"]
-        DOM["domain/\n(Entities, Value Objects, Invariants, Ports)"]
-        INFRA["infrastructure/\n(Repositories & External Adapters)"]
+    subgraph Backend["backend/ — FastAPI (Monólito Modular + Hexagonal)"]
+        CORE["core/\n(Auth JWT/API-Key, RBAC, DB UoW, Event Bus)"]
+        MOD_M["modules/membership/\n(Pessoas, Vínculos, PREG)"]
+        MOD_H["modules/hpc/\n(Contas HPC Caloba, VPN, Sync)"]
+        MOD_P["modules/publications/\n(Artigos, Conferências, Teses)"]
+        MOD_A["modules/audit/\n(Auditoria, Auth Users, API Keys)"]
 
-        HTTP --> APP --> DOM
-        APP --> INFRA
-        INFRA -.implements.-> DOM
+        CORE --- MOD_M
+        CORE --- MOD_H
+        CORE --- MOD_P
+        CORE --- MOD_A
     end
 
-    SDK -->|"HTTP/JSON (REST /api/v1)"| HTTP
+    SDK -->|"HTTP/JSON (REST /api/v1)"| CORE
 
-    subgraph External["Persistence & LPS Cluster Infrastructure"]
-        PG[("PostgreSQL 16\n(SSOT Database)")]
-        AUTH["auth-server\n(OpenLDAP + Kerberos\nCaloba Cluster)"]
+    subgraph Infra["Persistência e Infraestrutura LPS"]
+        PG[("PostgreSQL 16\n(SSOT)")]
+        AUTH["auth-server\n(OpenLDAP + Kerberos\nCluster HPC Caloba)"]
         VPN["vpn-server\n(openvpn_api REST)"]
         SMTP["SMTP Relay\n(cluster@lps.ufrj.br)"]
     end
 
-    INFRA --> PG
-    INFRA --> AUTH
-    INFRA --> VPN
-    INFRA --> SMTP
+    MOD_M --> PG
+    MOD_H --> PG
+    MOD_P --> PG
+    MOD_A --> PG
+    MOD_H --> AUTH
+    MOD_H --> VPN
+    CORE --> SMTP
 ```
 
 ---
 
-## 2. Backend Internal Layers (`backend/app/`)
-
-Dependencies strictly follow the **Dependency Inversion Principle** (outer layers depend on inner layers; `domain/` depends on nothing external):
+## 3. Estrutura de Diretórios do Repositório
 
 ```text
-backend/app/
-├── config.py                    # pydantic-settings configuration (env-driven, fail-closed)
-├── main.py                      # FastAPI app factory, lifespan, exception handlers, CORS, middleware
-├── domain/                      # PURE PYTHON + typing + Pydantic value objects (ZERO FastAPI/SQLAlchemy)
-│   ├── common/
-│   │   ├── errors.py            # DomainError hierarchy (NotFound, Conflict, InvariantViolation, Forbidden)
-│   │   ├── events.py            # Base DomainEvent + EventBus protocol
-│   │   └── value_objects.py     # Username (first.lastname), Email, DateRange, ORCID, DOI
-│   ├── membership/
-│   │   ├── entities.py          # Member, Enrollment, PreRegistration, Institute, ResearchGroup, FundingAgency
-│   │   ├── events.py            # MemberRegistered, PregApproved, EnrollmentEndDateChanged, EnrollmentEnded
-│   │   └── ports.py             # MemberRepository, EnrollmentRepository, PregRepository (typing.Protocol)
-│   ├── accounts/
-│   │   ├── entities.py          # CalobaAccount, VPNCredential, ProvisioningJob, DriftReport
-│   │   ├── events.py            # CalobaProvisioned, VPNIssued, AccountRevoked
-│   │   └── ports.py             # AccountRepository, CalobaProviderPort, VPNProviderPort, MailerPort
-│   ├── publications/
-│   │   ├── entities.py          # Publication, PublicationAuthor, VenueDetails (discriminated union)
-│   │   ├── bibtex.py            # Pure BibTeX serializer
-│   │   └── ports.py             # PublicationRepository
-│   └── audit/
-│       ├── entities.py          # AuditEntry, AuthUser, ApiKeyRecord
-│       └── ports.py             # AuditRepository, AuthRepository
-├── application/                 # USE CASES & EVENT HANDLERS
-│   ├── membership/              # create_member, list_members, add_enrollment, update_enrollment, review_preg
-│   ├── accounts/                # provision_caloba, lock_caloba, issue_vpn, recreate_vpn, revoke_vpn, reconcile
-│   ├── publications/            # create_publication, update_publication, export_bibtex
-│   ├── audit/                   # record_audit, query_audit
-│   └── event_handlers.py        # Subscribers connecting PREG approval & enrollment end_date to accounts/email
-├── infrastructure/              # CONCRETE ADAPTERS
-│   ├── db/
-│   │   ├── session.py           # SQLAlchemy 2.0 engine & Unit-of-Work session factory
-│   │   ├── models.py            # SQLAlchemy 2.0 declarative ORM mappings
-│   │   └── repositories/        # Postgres implementations of domain ports
-│   ├── providers/
-│   │   ├── vpn_rest.py          # VPNProviderPort -> calls openvpn_api.OpenVPNClient
-│   │   ├── caloba_adapter.py    # CalobaProviderPort -> REST/SSH/Mock adapter for auth-server
-│   │   └── smtp_mailer.py       # MailerPort -> SMTP notifications (cluster@lps.ufrj.br)
-│   └── security/
-│       ├── passwords.py         # Argon2id hashing + cryptographically secure token generation
-│       ├── jwt_service.py       # Access/refresh JWT issuance & verification
-│       └── ldap_auth.py         # Optional Phase 2 LDAP bind verifier
-└── interfaces/
-    └── http/                    # FASTAPI ROUTERS & HTTP SCHEMAS
-        ├── deps.py              # Dependency injection (UoW, current_user, RBAC guards)
-        ├── schemas/             # Pydantic v2 request/response DTOs
-        └── routers/
-            ├── health.py        # /health, /ready
-            ├── auth.py          # /api/v1/auth/* (login, me, api-keys)
-            ├── catalogs.py      # /api/v1/institutes, /research-groups, /funding-agencies
-            ├── members.py       # /api/v1/members/*, /enrollments/*
-            ├── preg.py          # /api/v1/pre-registrations/*
-            ├── accounts.py      # /api/v1/accounts/caloba/*, /accounts/vpn/*, /accounts/reconcile
-            ├── publications.py  # /api/v1/publications/* (including /export/bibtex, /export/csv)
-            ├── audit.py         # /api/v1/audit-logs
-            └── public.py        # /api/v1/public/* (optional unauthenticated published catalog)
+membership/
+├── README.md
+├── Makefile
+├── config.env.example
+├── docker-compose.yaml                 # postgres + backend (FastAPI) + frontend (Dash)
+├── context/                            # Constituição, SPECS, Arquitetura, DB, CLI, Frontend, UI, Testes
+├── docs/references/                    # 6 PDFs oficiais do CERN GLANCE
+│
+├── backend/                            # FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic
+│   ├── Dockerfile
+│   ├── pyproject.toml
+│   ├── alembic/                        # Migrações versionadas do PostgreSQL
+│   ├── app/
+│   │   ├── main.py                     # App factory FastAPI, registro de routers e event subscribers
+│   │   ├── core/                       # Infra compartilhada mínima
+│   │   │   ├── config.py               # pydantic-settings (fail-closed)
+│   │   │   ├── db.py                   # Engine SQLAlchemy 2.0, Base ORM, Unit of Work
+│   │   │   ├── errors.py               # Hierarquia DomainError -> HTTP exception handlers
+│   │   │   ├── events.py               # Base DomainEvent + EventBus em memória
+│   │   │   ├── security.py             # Argon2id, JWT, API Keys SHA-256, guards RBAC
+│   │   │   └── value_objects.py        # Username (first.lastname), Email, ORCID, DOI
+│   │   └── modules/                    # === SERVIÇOS SEGREGADOS POR DOMÍNIO ===
+│   │       ├── membership/
+│   │       │   ├── domain/             # entities.py, events.py, ports.py
+│   │       │   ├── application/        # use_cases.py (member, enrollment, preg, catalogs)
+│   │       │   ├── infrastructure/     # orm.py, repository.py
+│   │       │   ├── schemas.py          # Pydantic v2 request/response
+│   │       │   └── router.py           # /api/v1/members, /enrollments, /pre-registrations, /catalogs
+│   │       ├── hpc/
+│   │       │   ├── domain/             # entities.py, events.py, ports.py (HPCProviderPort, VPNProviderPort)
+│   │       │   ├── application/        # use_cases.py, event_handlers.py, reconcile.py
+│   │       │   ├── infrastructure/     # orm.py, repository.py, adapters/ (caloba, vpn_rest, smtp)
+│   │       │   ├── schemas.py
+│   │       │   └── router.py           # /api/v1/hpc/accounts, /api/v1/hpc/vpn, /api/v1/hpc/reconcile
+│   │       ├── publications/
+│   │       │   ├── domain/             # entities.py, venue.py (discriminated union), bibtex.py, ports.py
+│   │       │   ├── application/        # use_cases.py (CRUD, autoria, export BibTeX/CSV)
+│   │       │   ├── infrastructure/     # orm.py, repository.py
+│   │       │   ├── schemas.py
+│   │       │   └── router.py           # /api/v1/publications, /api/v1/public/publications
+│   │       └── audit/
+│   │           ├── domain/             # entities.py, ports.py
+│   │           ├── application/        # use_cases.py (record_audit, auth, api_keys)
+│   │           ├── infrastructure/     # orm.py, repository.py
+│   │           ├── schemas.py
+│   │           └── router.py           # /api/v1/auth/*, /api/v1/audit-logs
+│   └── tests/
+│
+├── api/                                # SDK Python (`membership_api`) + CLI Typer (`lps-member`)
+│   ├── README.md
+│   ├── pyproject.toml
+│   ├── membership_api/
+│   │   ├── __init__.py
+│   │   ├── client.py                   # Cliente HTTP tipado (httpx)
+│   │   ├── models.py                   # Modelos Pydantic v2
+│   │   └── cli/                        # Subcomandos espelhando os módulos
+│   │       ├── __init__.py             # Root Typer app (`lps-member`)
+│   │       ├── membership.py           # member, enrollment, preg
+│   │       ├── hpc.py                  # hpc, vpn, sync
+│   │       ├── publications.py         # pub
+│   │       └── audit.py                # auth, audit
+│   └── tests/
+│
+└── frontend/                           # Plotly Dash (Multi-página estilo GLANCE)
+    ├── README.md
+    ├── Dockerfile
+    ├── pyproject.toml
+    ├── app/
+    │   ├── main.py                     # Shell (Navbar + Sidebar + Breadcrumbs)
+    │   ├── components/                 # Componentes reutilizáveis
+    │   └── pages/                      # Espelhando os módulos
+    │       ├── login.py
+    │       ├── dashboard.py
+    │       ├── membership/             # members.py, member_detail.py, preg.py
+    │       ├── hpc/                    # accounts.py, vpn.py
+    │       ├── publications/           # catalog.py
+    │       └── audit/                  # logs.py
+    └── tests/
 ```
 
 ---
 
-## 3. Domain Events & Cross-Context Flows
+## 4. Eventos de Domínio e Comunicação Entre Módulos
 
-Inspired by *Enhancing data consistency in ATLAS and CERN HR databases (2024)*, cross-context automation uses explicit **Domain Events** dispatched after the primary database commit succeeds:
+Seguindo *Enhancing data consistency in ATLAS and CERN HR databases (2024)*, a coordenação entre `membership` e `hpc` ocorre via **Eventos de Domínio** disparados após o commit da transação principal:
 
-### 3.1 `PREG` Approval → Member + Caloba + VPN Onboarding
+### 4.1 Aprovação de `PREG` → Criação de Membro + Provisionamento HPC e VPN
 ```mermaid
 sequenceDiagram
     actor Prof as Professor / Admin
-    participant API as FastAPI Backend
-    participant DB as PostgreSQL
+    participant M as modules/membership
+    participant DB as PostgreSQL 16
+    participant H as modules/hpc
     participant Auth as auth-server (Caloba)
     participant VPN as vpn-server (openvpn_api)
     participant Mail as SMTP (cluster@lps.ufrj.br)
 
-    Prof->>API: POST /api/v1/pre-registrations/{id}/approve
-    API->>DB: Tx: Create Member + Enrollment + AuditLog + ProvisioningJob(s)
-    DB-->>API: Committed
-    API-->>API: Emit PregApproved event
-    opt needs_caloba_account = true
-        API->>Auth: CalobaProviderPort.create_account(username, groups)
-        Auth-->>API: uidNumber + temp password
-        API->>DB: Update caloba_accounts (ACTIVE) + job SUCCEEDED
+    Prof->>M: POST /api/v1/pre-registrations/{id}/approve
+    M->>DB: Tx: Cria Member + Enrollment + AuditLog
+    DB-->>M: Commit OK
+    M-->>H: Publica evento PregApproved(member_id, needs_hpc, needs_vpn)
+    opt needs_hpc = true
+        H->>Auth: HPCProviderPort.create_account(username, groups)
+        Auth-->>H: uidNumber + senha temporária
+        H->>DB: Atualiza hpc_accounts (ACTIVE) + provisioning_job (SUCCEEDED)
     end
     opt needs_vpn = true
-        API->>VPN: VPNProviderPort.create_client(username)
-        VPN-->>API: ovpn_content + random password
-        API->>DB: Update vpn_credentials (VALID) + job SUCCEEDED
+        H->>VPN: VPNProviderPort.create_client(username)
+        VPN-->>H: ovpn_content + senha aleatória
+        H->>DB: Atualiza vpn_credentials (VALID) + provisioning_job (SUCCEEDED)
     end
-    API->>Mail: Send welcome email (Caloba creds + .ovpn attachment)
-    API-->>Prof: 200 OK (member + provisioning summary, zero secrets stored in DB)
+    H->>Mail: E-mail de boas-vindas (credenciais HPC + anexo .ovpn)
+    M-->>Prof: 200 OK (membro + resumo de provisionamento; zero segredos no DB)
 ```
 
-### 3.2 Enrollment End-Date Change / Termination
-1. A `PROFESSOR` or `ADMIN` updates `enrollment.end_date` or marks an enrollment `ENDED`.
-2. Domain entity emits `EnrollmentEndDateChanged` / `EnrollmentEnded`.
-3. Event handler checks whether the member has any other `ACTIVE` enrollment:
-   - If **another active enrollment exists**: updates `caloba_accounts.expires_at` to the maximum active end date.
-   - If **no active enrollment remains**: sets account review flag / schedules expiration, notifies `ADMIN` via SMTP, and (when explicitly triggered via offboarding) locks Caloba + revokes OpenVPN certificate.
+### 4.2 Alteração/Encerramento de `end_date` de Vínculo
+1. `PROFESSOR` ou `ADMIN` altera `enrollment.end_date` ou marca o vínculo como `ENDED`.
+2. `modules/membership` emite `EnrollmentEndDateChanged` / `EnrollmentEnded`.
+3. Subscriber em `modules/hpc` recalcula a data máxima entre vínculos `ACTIVE` do membro:
+   - Se houver outro vínculo ativo → atualiza `hpc_accounts.expires_at`.
+   - Se não houver vínculo ativo → sinaliza revisão/expiração e notifica `ADMIN` via SMTP (e no offboarding explícito bloqueia HPC + revoga VPN).
 
 ---
 
-## 4. REST API v1 Contract Summary
+## 5. Contratos REST v1 (`/api/v1/*`)
 
-All routes under `/api/v1` return JSON with consistent error envelopes (`{"error_code": "...", "detail": "...", "request_id": "..."}`) and cursor/offset pagination (`{"total": N, "limit": 50, "offset": 0, "items": [...]}`).
+Todas as rotas retornam envelope padrão de erro (`{"error_code": "...", "detail": "...", "request_id": "..."}`) e paginação (`{"total": N, "limit": 50, "offset": 0, "items": [...]}`).
 
-| Group | Endpoints |
+| Módulo | Rotas Principais |
 | :--- | :--- |
-| **Health** | `GET /health`, `GET /ready` |
-| **Auth** | `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `GET/POST/DELETE /api/v1/auth/api-keys` |
-| **Catalogs** | `GET/POST/PATCH /api/v1/institutes`, `/api/v1/research-groups`, `/api/v1/funding-agencies` |
-| **Members** | `GET/POST /api/v1/members`, `GET/PATCH /api/v1/members/{id}`, `GET/POST /api/v1/members/{id}/enrollments`, `PATCH /api/v1/enrollments/{id}` |
-| **PREG** | `GET/POST /api/v1/pre-registrations`, `POST /api/v1/pre-registrations/{id}/approve`, `POST /api/v1/pre-registrations/{id}/reject` |
-| **Caloba Accounts** | `GET /api/v1/accounts/caloba`, `POST /api/v1/members/{id}/caloba`, `PATCH /api/v1/accounts/caloba/{id}`, `POST /api/v1/accounts/caloba/{id}/{lock\|unlock\|reset-password\|revoke}` |
-| **VPN Credentials** | `GET /api/v1/accounts/vpn`, `POST /api/v1/members/{id}/vpn`, `POST /api/v1/accounts/vpn/{id}/recreate`, `DELETE /api/v1/accounts/vpn/{id}` |
-| **Sync & Jobs** | `POST /api/v1/accounts/reconcile`, `GET /api/v1/provisioning-jobs` |
-| **Publications** | `GET/POST /api/v1/publications`, `GET/PATCH/DELETE /api/v1/publications/{id}`, `PUT /api/v1/publications/{id}/authors`, `GET /api/v1/publications/export/{bibtex\|csv}` |
-| **Audit** | `GET /api/v1/audit-logs` |
-| **Public (optional)** | `GET /api/v1/public/publications`, `GET /api/v1/public/research-groups` |
+| **Core** | `GET /health`, `GET /ready` |
+| **`audit` / Auth** | `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `GET/POST/DELETE /api/v1/auth/api-keys`, `GET /api/v1/audit-logs` |
+| **`membership`** | `GET/POST/PATCH /api/v1/institutes`, `/research-groups`, `/funding-agencies`<br>`GET/POST /api/v1/members`, `GET/PATCH /api/v1/members/{id}`<br>`GET/POST /api/v1/members/{id}/enrollments`, `PATCH /api/v1/enrollments/{id}`<br>`GET/POST /api/v1/pre-registrations`, `POST /api/v1/pre-registrations/{id}/{approve\|reject}` |
+| **`hpc`** | `GET /api/v1/hpc/accounts`, `POST /api/v1/members/{id}/hpc`, `PATCH /api/v1/hpc/accounts/{id}`, `POST /api/v1/hpc/accounts/{id}/{lock\|unlock\|reset-password\|revoke}`<br>`GET /api/v1/hpc/vpn`, `POST /api/v1/members/{id}/vpn`, `POST /api/v1/hpc/vpn/{id}/recreate`, `DELETE /api/v1/hpc/vpn/{id}`<br>`POST /api/v1/hpc/reconcile`, `GET /api/v1/hpc/jobs` |
+| **`publications`** | `GET/POST /api/v1/publications`, `GET/PATCH/DELETE /api/v1/publications/{id}`, `PUT /api/v1/publications/{id}/authors`, `GET /api/v1/publications/export/{bibtex\|csv}`<br>`GET /api/v1/public/publications`, `GET /api/v1/public/research-groups` |
 
 ---
 
-## 5. External Adapter Strategy (Hexagonal Ports)
+## 6. Estratégia de Adaptadores Externos (Ports & Adapters)
 
-| Port (`domain/accounts/ports.py`) | Production Adapter | Development / Test Adapter |
+| Porta (`modules/hpc/domain/ports.py`) | Adaptador de Produção | Adaptador Dev / Testes |
 | :--- | :--- | :--- |
-| `VPNProviderPort` | `OpenVPNRestAdapter` using `openvpn_api.OpenVPNClient` against `vpn-server` (`146.164.147.6:8080`) | `InMemoryVPNAdapter` |
-| `CalobaProviderPort` | Configurable: `CalobaRestAdapter` (when `auth-server` exposes REST) or `CalobaSSHAdapter` (calling `auth-user --json` on `auth-server`) | `InMemoryCalobaAdapter` |
-| `MailerPort` | `SMTPMailerAdapter` (`cluster@lps.ufrj.br`) | `InMemoryMailerAdapter` (captures rendered messages) |
+| `VPNProviderPort` | `OpenVPNRestAdapter` usando `openvpn_api.OpenVPNClient` contra `vpn-server` (`146.164.147.6:8080`) | `InMemoryVPNAdapter` |
+| `HPCProviderPort` | Configurável: `HPCRestAdapter` (futuro sidecar na `auth-server`) ou `HPCSSHAdapter` (executando `auth-user --json` na `auth-server`) | `InMemoryHPCAdapter` |
+| `MailerPort` | `SMTPMailerAdapter` (`cluster@lps.ufrj.br`) | `InMemoryMailerAdapter` |
 
 ---
 
-## 6. Deployment Architecture (Docker Compose)
+## 7. Topologia de Deploy (Docker Compose)
 
-`docker-compose.yaml` defines three services on an internal bridge network:
-1. **`postgres`** (`postgres:16-alpine`): persistent named/NFS volume, healthcheck (`pg_isready`).
-2. **`backend`** (`backend/Dockerfile`, `python:3.12-slim`): runs `alembic upgrade head` on startup (or via init command) + `uvicorn app.main:app`, exposes `8000` (bound to `127.0.0.1` or reverse proxy).
-3. **`frontend`** (`frontend/Dockerfile`, `python:3.12-slim`): runs Plotly Dash via Gunicorn (`gunicorn app.main:server`), talks to `http://backend:8000` internally, exposes `8050` behind Nginx Proxy Manager with HTTPS.
+1. **`postgres`** (`postgres:16-alpine`): volume persistente + healthcheck `pg_isready`.
+2. **`backend`** (`backend/Dockerfile`, `python:3.12-slim`): executa migrações Alembic + `uvicorn app.main:app` na porta `8000`.
+3. **`frontend`** (`frontend/Dockerfile`, `python:3.12-slim`): executa Dash via Gunicorn na porta `8050`, falando com `http://backend:8000` pela rede interna Docker e exposto atrás de Nginx Proxy Manager (HTTPS).

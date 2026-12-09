@@ -1,71 +1,71 @@
-# Testing & Quality Assurance Strategy (`TESTS.md`)
+# Estratégia de Testes e Garantia de Qualidade (`TESTS.md`)
 
-Inspired by *Iterative and Incremental Development of the ATLAS Publication Tracking System (2024)*, automated testing is a first-class requirement from Phase 1 onward. Every bounded context, database invariant, REST endpoint, SDK method, CLI command, and UI page has explicit test coverage.
+Inspirada em *Iterative and Incremental Development of the ATLAS Publication Tracking System (2024)*, a bateria de testes automatizados é obrigatória desde a Fase 1, garantindo confiança em cada evolução de domínio, migração de banco ou interface.
 
 ---
 
-## 1. Test Pyramid
+## 1. Pirâmide de Testes
 
-| Layer | Location | Dependencies | Target Runtime |
+| Camada | Localização | Dependências | Tempo Alvo |
 | :--- | :--- | :--- | :--- |
-| **1. Domain Unit Tests** | `backend/tests/unit/` | Zero DB, zero HTTP, zero Docker (pure Python + Pydantic) | `< 1 s` |
-| **2. Application & HTTP Integration Tests** | `backend/tests/integration/` | FastAPI `TestClient` + transactional test DB (SQLite in-memory for fast loop; PostgreSQL 16 service container for full constraint/migration verification) + In-Memory Port Doubles (`InMemoryCalobaAdapter`, `InMemoryVPNAdapter`, `InMemoryMailerAdapter`) | `< 5 s` |
-| **3. Migration Tests** | `backend/tests/migrations/` | Alembic `upgrade head` → `downgrade base` → `upgrade head` against PostgreSQL 16 | `< 5 s` |
-| **4. SDK & CLI Tests** | `api/tests/` | `httpx.MockTransport` + Typer `CliRunner` (zero live server needed) | `< 1 s` |
-| **5. Frontend Smoke Tests** | `frontend/tests/` | Dash layout instantiation, page registry check, callback unit tests with mocked `MembershipClient` | `< 2 s` |
+| **1. Testes Unitários de Domínio** | `backend/tests/unit/` | Zero DB, zero HTTP, zero Docker (Python puro + Pydantic) | `< 1 s` |
+| **2. Testes de Integração HTTP + Casos de Uso** | `backend/tests/integration/` | FastAPI `TestClient` + banco de teste transacional (SQLite em memória para feedback rápido; PostgreSQL 16 para validação completa de constraints) + Doubles em memória (`InMemoryHPCAdapter`, `InMemoryVPNAdapter`, `InMemoryMailerAdapter`) | `< 5 s` |
+| **3. Testes de Migração Alembic** | `backend/tests/migrations/` | Round-trip `alembic upgrade head` → `downgrade base` → `upgrade head` no PostgreSQL 16 | `< 5 s` |
+| **4. Testes de SDK & CLI** | `api/tests/` | `httpx.MockTransport` + Typer `CliRunner` (sem servidor ativo) | `< 1 s` |
+| **5. Smoke Tests do Frontend Dash** | `frontend/tests/` | Registro de páginas, renderização de layouts e callbacks com `MembershipClient` mockado | `< 2 s` |
 
 ---
 
-## 2. Mandatory Test Cases by Bounded Context
+## 2. Casos de Teste Obrigatórios por Módulo
 
-### 2.1 `membership`
-- Canonical `first.lastname` username validation (accepts `maria.silva`, rejects `Maria`, `singleword`, spaces, uppercase).
-- Enrollment date invariant (`end_date < start_date` → `422` / domain error).
-- Duplicate overlapping `ACTIVE` enrollment rejected with `409 CONFLICT`; historical `ENDED` + new `ACTIVE` enrollment allowed.
-- `PREG` workflow: `PENDING → APPROVED` atomically creates `Member` + `Enrollment` + dispatches `PregApproved` event + writes `audit_logs`; re-approving already approved `PREG` returns `409`; `REJECTED` requires non-empty `rejection_reason`.
-- Extending/ending an enrollment dispatches `EnrollmentEndDateChanged` / `EnrollmentEnded` and updates `caloba_accounts.expires_at`.
+### 2.1 Módulo `membership`
+- Validação do username canônico `first.lastname` (aceita `maria.silva`, rejeita `Maria`, palavra única, espaços, maiúsculas).
+- Invariante de datas em `enrollments` (`end_date < start_date` → `422`).
+- Bloqueio de vínculos `ACTIVE` sobrepostos/duplicados (`409 CONFLICT`), permitindo histórico `ENDED` + novo `ACTIVE`.
+- Fluxo `PREG`: `PENDING → APPROVED` cria `Member` + `Enrollment` atomicamente, emite `PregApproved` e grava `audit_logs`; reaprovar retorna `409`; `REJECTED` exige `rejection_reason`.
+- Alterar `end_date` ou encerrar vínculo dispara `EnrollmentEndDateChanged` / `EnrollmentEnded` e sincroniza `hpc_accounts.expires_at`.
 
-### 2.2 `accounts`
-- Provisioning Caloba account calls `CalobaProviderPort`, persists `ACTIVE` metadata + `uid_number`, creates `SUCCEEDED` `provisioning_jobs` entry, and **verifies no plaintext password is stored in DB or `audit_logs`**.
-- Issuing/recreating VPN calls `VPNProviderPort` (`openvpn_api`), returns one-time `password` + `ovpn_content`, increments `issued_count`, and **verifies neither password nor `.ovpn` key is persisted in PostgreSQL or `audit_logs`**.
-- Provider failure marks `provisioning_jobs.status = FAILED`, stores `error_message`, and preserves transactional integrity without leaving corrupt half-created records.
-- Drift reconciliation detects `ORPHAN_IN_LDAP`, `ORPHAN_IN_VPN`, `MISSING_IN_LDAP`, `STATUS_MISMATCH`, and `EXPIRED_ENROLLMENT_STILL_ACTIVE`.
+### 2.2 Módulo `hpc` (Cluster Caloba + OpenVPN)
+- Provisionamento HPC chama `HPCProviderPort`, salva `status=ACTIVE` e `uid_number`, registra `provisioning_jobs` (`SUCCEEDED`) e **garante que nenhuma senha em texto puro foi salva no banco ou em `audit_logs`**.
+- Emissão/recriação VPN chama `VPNProviderPort` (`openvpn_api`), retorna senha + `.ovpn` uma única vez, incrementa `issued_count` e **garante zero persistência de senha ou chave privada `.ovpn`**.
+- Falha no provedor externo marca `provisioning_jobs.status = FAILED`, registra `error_message` e mantém o banco consistente.
+- Reconciliação de drift identifica `ORPHAN_IN_LDAP`, `ORPHAN_IN_VPN`, `MISSING_IN_LDAP`, `STATUS_MISMATCH` e `EXPIRED_ENROLLMENT_STILL_ACTIVE`.
 
-### 2.3 `publications`
-- Discriminated `venue_details` validation for `JOURNAL_ARTICLE`, `CONFERENCE_PAPER`, and `THESIS_PHD`/`THESIS_MSC`/`THESIS_TCC`.
-- Case-insensitive DOI and arXiv deduplication (`409 CONFLICT` on duplicate DOI).
-- Ordered `publication_authors` with both internal `member_id` authors and external co-authors (`member_id=None, external_name=...`), enforcing unique `author_order` per publication.
-- Filtering by author, advisor, `work_type`, `status`, `research_group`, and year range.
-- Valid **BibTeX** (`.bib`) and **CSV** export escaping special characters properly.
+### 2.3 Módulo `publications`
+- Validação discriminada de `venue_details` para `JOURNAL_ARTICLE`, `CONFERENCE_PAPER`, `THESIS_PHD`, `THESIS_MSC` e `THESIS_TCC`.
+- Deduplicação case-insensitive de `doi` e `arxiv_id` (`409 CONFLICT`).
+- Autoria ordenada (`publication_authors`) suportando autores internos (`member_id`) e coautores externos (`external_name`), garantindo unicidade de `author_order` por obra.
+- Filtros por autor, orientador, tipo, status, grupo e janela de anos.
+- Exportação válida em **BibTeX (`.bib`)** e **CSV** com escape correto de caracteres especiais/acentuação.
 
-### 2.4 Security, RBAC & Audit
-- Fail-closed behavior when `JWT_SECRET_KEY` is unset (`503`).
-- Missing/invalid JWT or `X-API-Key` returns `401`.
-- RBAC matrix verification: `MEMBER` cannot approve `PREG`, provision Caloba/VPN, or view `/api/v1/audit-logs` (`403`); `PROFESSOR` can approve their own supervisees' `PREG` but cannot revoke another group's Caloba account (`403`); `ADMIN` has full access.
-- Every mutating endpoint produces an append-only `audit_logs` record with redacted secrets.
-- Public endpoints (`/api/v1/public/publications`) return only `PUBLISHED`/`DEFENDED` items and never leak private member fields (`email_secondary`, `phone`, account statuses).
+### 2.4 Módulo `audit` & Segurança RBAC
+- Comportamento fail-closed (`503`) quando `JWT_SECRET_KEY` não está configurada.
+- Ausência ou invalidez de JWT / `X-API-Key` retorna `401`.
+- Matriz RBAC: `MEMBER` não aprova `PREG`, não provisiona HPC/VPN nem lê `/api/v1/audit-logs` (`403`); `PROFESSOR` gerencia apenas seus orientandos e publicações; `ADMIN` tem acesso total.
+- Toda mutação gera entrada append-only em `audit_logs` com campos sensíveis sanitizados.
+- Endpoints públicos (`/api/v1/public/publications`) expõem apenas itens `PUBLISHED`/`DEFENDED` sem vazar contatos privados ou status de contas.
 
 ---
 
-## 3. Running Tests (Planned Commands)
+## 3. Comandos Planejados de Execução
 
 ```bash
-# Run all unit + HTTP + SDK + CLI + frontend smoke tests
+# Suíte completa (backend + api + frontend smoke)
 make test
 
-# Targeted runs
+# Execuções segmentadas
 PYTHONPATH=backend pytest -v backend/tests/unit backend/tests/integration
 PYTHONPATH=api pytest -v api/tests
 PYTHONPATH=api:frontend pytest -v frontend/tests
 
-# Full PostgreSQL + Alembic migration round-trip test
+# Validação de migrações Alembic contra PostgreSQL 16
 TEST_DATABASE_URL=postgresql+psycopg://... pytest -v backend/tests/migrations
 ```
 
 ---
 
-## 4. Quality Gates
+## 4. Critérios de Qualidade (Gates)
 
-- All tests MUST pass before merging to `main`.
-- Every bug fix MUST include a regression test.
-- Zero secrets or real production dumps in test fixtures (use factories/faker/deterministic fixtures only).
+- 100% dos testes passando antes de qualquer merge em `main`.
+- Toda correção de bug deve vir acompanhada de teste de regressão.
+- Zero dumps reais de produção ou segredos em fixtures de teste.

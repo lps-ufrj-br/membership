@@ -1,23 +1,24 @@
-# Engineering Context Index (`context/`)
+# Índice de Contexto de Engenharia (`context/`)
 
-This directory defines the **authoritative context, constitution, specifications, architecture, database schema, CLI, frontend, and test contracts** for **LPS Membership**.
+Este diretório centraliza o **contexto oficial, constituição, especificações funcionais, arquitetura modular, banco de dados, CLI, frontend, design de telas (UI) e estratégia de testes** do **LPS Membership**.
 
-Both human engineers and AI coding agents **MUST** consult these documents before adding features, changing schemas, or modifying interfaces.
-
----
-
-## Recommended Reading Order
-
-1. **[`CONSTITUTION.md`](CONSTITUTION.md)** — Core principles, mandatory Python stack (`typer`, `typing`, `pydantic`, `fastapi`, `dash`), strict Backend/Frontend separation, security invariants, and coding standards.
-2. **[`SPECS.md`](SPECS.md)** — Complete functional and non-functional requirements across all 4 bounded contexts (`membership`, `accounts`, `publications`, `audit`), RBAC permissions, state machines, and phased delivery plan.
-3. **[`ARCHITECTURE.md`](ARCHITECTURE.md)** — Hexagonal Architecture + DDD layers, system topology, domain events, external service ports (`auth-server`, `vpn-server`, SMTP), and REST API v1 contract.
-4. **[`DATABASE.md`](DATABASE.md)** — PostgreSQL 16 ER diagram, table definitions, constraints, Pydantic-validated JSONB structures, and Alembic migration rules.
-5. **[`CLI.md`](CLI.md)** — Python SDK (`membership_api`) and `lps-member` Typer/Rich CLI specification.
-6. **[`FRONTEND.md`](FRONTEND.md)** — Plotly Dash multi-page web UI design (GLANCE-inspired navigation, components, RBAC guards, HTTP-only contract).
-7. **[`TESTS.md`](TESTS.md)** — Automated test pyramid, fixtures, mocks, coverage expectations, and CI checks.
+Tanto desenvolvedores quanto agentes de IA **DEVEM** consultar estes documentos antes de implementar funcionalidades, alterar migrações de banco ou modificar contratos REST/UI.
 
 ---
 
-## Reference Material
+## Ordem Recomendada de Leitura
 
-See [`../docs/references/README.md`](../docs/references/README.md) for the 6 official CERN GLANCE papers used as architectural inspiration.
+1. **[`CONSTITUTION.md`](CONSTITUTION.md)** — Princípios inegociáveis, stack obrigatória (`typer`, `typing`, `pydantic`, `fastapi`, `dash`), arquitetura modular por serviço (`membership`, `hpc`, `publications`, `audit`), separação estrita Backend/Frontend e invariantes de segurança.
+2. **[`SPECS.md`](SPECS.md)** — Requisitos funcionais e não-funcionais de cada módulo, matriz de permissões (RBAC), máquinas de estado (`PREG`, vínculos, contas HPC, VPN, publicações/teses) e roadmap em fases.
+3. **[`ARCHITECTURE.md`](ARCHITECTURE.md)** — Arquitetura Hexagonal + DDD organizada em **Monólito Modular** (`modules/{membership,hpc,publications,audit}`), eventos de domínio, contratos REST `/api/v1/*` e adaptadores externos.
+4. **[`DATABASE.md`](DATABASE.md)** — Diagrama ER (PostgreSQL 16), especificação completa das tabelas, índices, `venue_details` em JSONB tipado e política de migrações Alembic.
+5. **[`CLI.md`](CLI.md)** — Especificação do SDK Python (`membership_api`) e da CLI Typer/Rich (`lps-member`).
+6. **[`FRONTEND.md`](FRONTEND.md)** — Arquitetura técnica do portal web em Plotly Dash (multi-página, cliente HTTP puro via `membership_api`, estado e segurança).
+7. **[`UI_DESIGN.md`](UI_DESIGN.md)** — **SPEC de Desenho das Páginas** inspirada no **CERN GLANCE** (wireframes, navegação sidebar + breadcrumbs, busca global, paleta, badges e fluxos de tela).
+8. **[`TESTS.md`](TESTS.md)** — Pirâmide de testes automatizados, doubles/mocks, casos obrigatórios por módulo e critérios de aceite.
+
+---
+
+## Referências Científicas (CERN GLANCE)
+
+Veja [`../docs/references/README.md`](../docs/references/README.md) para os 6 artigos oficiais do CERN Document Server (ALICE, ATLAS e LHCb) usados como inspiração direta.

@@ -1,34 +1,35 @@
-# Database Design & Schema Specification (`DATABASE.md`)
+# Especificação de Banco de Dados (`DATABASE.md`)
 
-**LPS Membership** uses **PostgreSQL 16** with **SQLAlchemy 2.0** typed ORM mappings and **Alembic** versioned migrations. The schema is normalized to **3NF**, eliminating redundant person/publication fields (applying the lessons from *ATLAS Publication Tracking System* and *ALICE Membership*).
+O **LPS Membership** utiliza **PostgreSQL 16** com **SQLAlchemy 2.0** (mapeamento tipado) e migrações versionadas via **Alembic**. O modelo é normalizado em **3FN**, eliminando redundâncias de dados pessoais e publicações (seguindo as lições de *ATLAS Publication Tracking* e *ALICE Membership*).
 
 ---
 
-## 1. Entity-Relationship Diagram
+## 1. Diagrama Entidade-Relacionamento (ER)
 
 ```mermaid
 erDiagram
-    institutes ||--o{ enrollments : hosts
-    research_groups ||--o{ enrollments : organizes
-    funding_agencies ||--o{ enrollments : funds
-    members ||--o{ enrollments : holds
-    members ||--o{ enrollments : advises
-    members ||--o{ pre_registrations : requests_or_reviews
-    members ||--o| caloba_accounts : owns
-    members ||--o{ vpn_credentials : owns
-    members ||--o{ provisioning_jobs : targets
-    members ||--o| users_auth : authenticates_as
-    users_auth ||--o{ api_keys : owns
-    users_auth ||--o{ audit_logs : performs
-    research_groups ||--o{ publications : produces
-    publications ||--o{ publication_authors : credited_to
-    members ||--o{ publication_authors : authors
+    institutes ||--o{ enrollments : abriga
+    research_groups ||--o{ enrollments : organiza
+    funding_agencies ||--o{ enrollments : financia
+    members ||--o{ enrollments : possui
+    members ||--o{ enrollments : orienta
+    members ||--o{ pre_registrations : solicita_ou_revisa
+    members ||--o{ hpc_accounts : possui
+    members ||--o{ vpn_credentials : possui
+    members ||--o{ provisioning_jobs : alvo
+    members ||--o| users_auth : autentica_como
+    users_auth ||--o{ api_keys : possui
+    users_auth ||--o{ audit_logs : executa
+    research_groups ||--o{ publications : produz
+    publications ||--o{ publication_authors : creditado_a
+    members ||--o{ publication_authors : assina
 
     members {
         uuid id PK
         string preferred_username UK
         string first_name
         string last_name
+        string display_name
         string email_primary UK
         string orcid UK
         boolean is_active
@@ -56,9 +57,10 @@ erDiagram
         jsonb payload_json
     }
 
-    caloba_accounts {
+    hpc_accounts {
         uuid id PK
         uuid member_id FK
+        string cluster_name
         string username UK
         int uid_number UK
         int gid_number
@@ -110,238 +112,200 @@ erDiagram
 
 ---
 
-## 2. Table Specifications
+## 2. Especificação das Tabelas por Módulo
 
-All UUID primary keys use `UUID` (`gen_random_uuid()` / Python `uuid.uuid4`), and all timestamps use `TIMESTAMPTZ` in UTC (`DEFAULT now()`).
+Todas as chaves primárias UUID usam `UUID` (`gen_random_uuid()` / Python `uuid.uuid4`), e timestamps usam `TIMESTAMPTZ` em UTC (`DEFAULT now()`).
 
-### 2.1 Reference Catalogs
+### 2.1 Módulo `membership` — Catálogos de Referência
 
 #### `institutes`
-| Column | Type | Constraints | Description |
+| Coluna | Tipo | Restrições | Descrição |
 | :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Surrogate ID |
-| `short_name` | `VARCHAR(64)` | `UNIQUE NOT NULL` | e.g., `UFRJ-COPPE`, `UFRJ-Poli`, `CERN`, `LIP` |
-| `full_name` | `VARCHAR(255)` | `NOT NULL` | Full official institution name |
-| `country` | `VARCHAR(64)` | `NOT NULL DEFAULT 'Brazil'` | Country |
-| `city` | `VARCHAR(128)` | `NULL` | City |
-| `is_active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Soft archival |
+| `id` | `UUID` | `PK` | Identificador único |
+| `short_name` | `VARCHAR(64)` | `UNIQUE NOT NULL` | Ex.: `UFRJ-COPPE`, `UFRJ-Poli`, `CERN`, `LIP` |
+| `full_name` | `VARCHAR(255)` | `NOT NULL` | Nome oficial da instituição |
+| `country` | `VARCHAR(64)` | `NOT NULL DEFAULT 'Brazil'` | País |
+| `city` | `VARCHAR(128)` | `NULL` | Cidade |
+| `is_active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Arquivamento lógico |
 
 #### `research_groups`
-| Column | Type | Constraints | Description |
+| Coluna | Tipo | Restrições | Descrição |
 | :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Surrogate ID |
-| `slug` | `VARCHAR(64)` | `UNIQUE NOT NULL` | e.g., `atlas`, `alice`, `lhcb`, `sonar`, `ai` |
-| `name` | `VARCHAR(160)` | `NOT NULL` | Display name |
-| `description` | `TEXT` | `NULL` | Optional scope |
-| `default_posix_group` | `VARCHAR(64)` | `NULL` | Default Caloba POSIX group for members |
+| `id` | `UUID` | `PK` | Identificador único |
+| `slug` | `VARCHAR(64)` | `UNIQUE NOT NULL` | Ex.: `atlas`, `alice`, `lhcb`, `sonar`, `ai` |
+| `name` | `VARCHAR(160)` | `NOT NULL` | Nome de exibição |
+| `description` | `TEXT` | `NULL` | Descrição da linha de pesquisa |
+| `default_posix_group` | `VARCHAR(64)` | `NULL` | Grupo POSIX padrão no cluster HPC |
 
 #### `funding_agencies`
-| Column | Type | Constraints | Description |
+| Coluna | Tipo | Restrições | Descrição |
 | :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Surrogate ID |
-| `acronym` | `VARCHAR(32)` | `UNIQUE NOT NULL` | e.g., `CNPq`, `CAPES`, `FAPERJ`, `RENAFAE`, `Finep` |
-| `name` | `VARCHAR(255)` | `NOT NULL` | Full agency name |
+| `id` | `UUID` | `PK` | Identificador único |
+| `acronym` | `VARCHAR(32)` | `UNIQUE NOT NULL` | Ex.: `CNPq`, `CAPES`, `FAPERJ`, `RENAFAE`, `Finep` |
+| `name` | `VARCHAR(255)` | `NOT NULL` | Nome completo da agência |
 
 ---
 
-### 2.2 Membership Context
+### 2.2 Módulo `membership` — Membros, Vínculos e `PREG`
 
 #### `members`
-| Column | Type | Constraints | Description |
+| Coluna | Tipo | Restrições | Descrição |
 | :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Surrogate ID |
-| `preferred_username` | `VARCHAR(64)` | `UNIQUE NOT NULL`, `CHECK (preferred_username ~ '^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$')` | Canonical `first.lastname` used across Caloba & VPN |
-| `first_name` | `VARCHAR(120)` | `NOT NULL` | Given name |
-| `last_name` | `VARCHAR(120)` | `NOT NULL` | Family name |
-| `display_name` | `VARCHAR(255)` | `NOT NULL` | Preferred full name for author lists |
-| `email_primary` | `VARCHAR(255)` | `UNIQUE NOT NULL` | Institutional / primary email |
-| `email_secondary` | `VARCHAR(255)` | `NULL` | Personal / fallback email |
-| `orcid` | `VARCHAR(32)` | `UNIQUE NULL` | Normalized `0000-0000-0000-000X` |
-| `lattes_url` | `VARCHAR(255)` | `NULL` | CNPq Lattes profile URL |
-| `github_username` | `VARCHAR(64)` | `NULL` | GitHub handle |
-| `cern_person_id` | `INTEGER` | `UNIQUE NULL` | Optional CERN Foundation person ID |
-| `phone` | `VARCHAR(64)` | `NULL` | Optional phone |
-| `office_room` | `VARCHAR(64)` | `NULL` | Lab room (e.g., `H-219`, `I-248`) |
-| `is_active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Computed/cached active status |
-| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Creation UTC timestamp |
-| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Last update UTC timestamp |
+| `id` | `UUID` | `PK` | Identificador único |
+| `preferred_username` | `VARCHAR(64)` | `UNIQUE NOT NULL`, `CHECK (preferred_username ~ '^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$')` | Username canônico `first.lastname` usado em HPC e VPN |
+| `first_name` | `VARCHAR(120)` | `NOT NULL` | Primeiro nome |
+| `last_name` | `VARCHAR(120)` | `NOT NULL` | Sobrenome |
+| `display_name` | `VARCHAR(255)` | `NOT NULL` | Nome completo para citação/exibição |
+| `email_primary` | `VARCHAR(255)` | `UNIQUE NOT NULL` | E-mail institucional/principal |
+| `email_secondary` | `VARCHAR(255)` | `NULL` | E-mail pessoal/secundário |
+| `orcid` | `VARCHAR(32)` | `UNIQUE NULL` | ORCID normalizado (`0000-0000-0000-000X`) |
+| `lattes_url` | `VARCHAR(255)` | `NULL` | Link do currículo Lattes |
+| `github_username` | `VARCHAR(64)` | `NULL` | Usuário GitHub |
+| `cern_person_id` | `INTEGER` | `UNIQUE NULL` | ID opcional no CERN Foundation |
+| `phone` | `VARCHAR(64)` | `NULL` | Telefone opcional |
+| `office_room` | `VARCHAR(64)` | `NULL` | Sala no laboratório (ex.: `H-219`, `I-248`) |
+| `is_active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Indica se possui vínculo ativo |
+| `created_at` / `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Auditoria temporal |
 
-#### `enrollments`
-| Column | Type | Constraints | Description |
+#### `enrollments` (Histórico de Vínculos)
+| Coluna | Tipo | Restrições | Descrição |
 | :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Surrogate ID |
-| `member_id` | `UUID` | `FK -> members(id) ON DELETE RESTRICT NOT NULL` | Person |
-| `institute_id` | `UUID` | `FK -> institutes(id) NOT NULL` | Home/host institute |
-| `research_group_id` | `UUID` | `FK -> research_groups(id) NULL` | Lab group / experiment |
-| `funding_agency_id` | `UUID` | `FK -> funding_agencies(id) NULL` | Scholarship / grant source |
-| `advisor_id` | `UUID` | `FK -> members(id) NULL` | Primary advisor (professor) |
-| `co_advisor_id` | `UUID` | `FK -> members(id) NULL` | Optional co-advisor |
+| `id` | `UUID` | `PK` | Identificador único |
+| `member_id` | `UUID` | `FK -> members(id) ON DELETE RESTRICT NOT NULL` | Pessoa |
+| `institute_id` | `UUID` | `FK -> institutes(id) NOT NULL` | Instituto |
+| `research_group_id` | `UUID` | `FK -> research_groups(id) NULL` | Grupo/Experimento |
+| `funding_agency_id` | `UUID` | `FK -> funding_agencies(id) NULL` | Agência de bolsa/fomento |
+| `advisor_id` | `UUID` | `FK -> members(id) NULL` | Orientador principal |
+| `co_advisor_id` | `UUID` | `FK -> members(id) NULL` | Coorientador opcional |
 | `role_type` | `VARCHAR(32)` | `NOT NULL` | `UNDERGRAD_IC \| MASTER_STUDENT \| PHD_STUDENT \| POSTDOC \| PROFESSOR \| RESEARCHER \| TECHNICIAN \| EXTERNAL_COLLABORATOR` |
-| `program` | `VARCHAR(120)` | `NULL` | e.g., `PEE/COPPE`, `DEL/Poli`, `IF/UFRJ` |
-| `start_date` | `DATE` | `NOT NULL` | Enrollment start |
-| `end_date` | `DATE` | `NULL`, `CHECK (end_date IS NULL OR end_date >= start_date)` | Enrollment end (nullable for permanent faculty) |
+| `program` | `VARCHAR(120)` | `NULL` | Ex.: `PEE/COPPE`, `DEL/Poli`, `IF/UFRJ` |
+| `start_date` | `DATE` | `NOT NULL` | Data de início |
+| `end_date` | `DATE` | `NULL`, `CHECK (end_date IS NULL OR end_date >= start_date)` | Data prevista/efetiva de término |
 | `status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'ACTIVE'` | `ACTIVE \| ENDED \| SUSPENDED` |
-| `notes` | `TEXT` | `NULL` | Administrative notes |
+| `notes` | `TEXT` | `NULL` | Observações administrativas |
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Timestamps |
 
-- **Partial Unique Index:** `UNIQUE (member_id, institute_id, research_group_id, role_type) WHERE status = 'ACTIVE'` (prevents duplicate concurrent identical enrollments).
-- **Indexes:** `(member_id, status)`, `(advisor_id)`, `(end_date) WHERE status = 'ACTIVE'`.
+- **Índice Único Parcial:** `UNIQUE (member_id, institute_id, research_group_id, role_type) WHERE status = 'ACTIVE'`.
+- **Índices:** `(member_id, status)`, `(advisor_id)`, `(end_date) WHERE status = 'ACTIVE'`.
 
-#### `pre_registrations`
-| Column | Type | Constraints | Description |
+#### `pre_registrations` (Fluxo `PREG`)
+| Coluna | Tipo | Restrições | Descrição |
 | :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Surrogate ID |
-| `requested_by_id` | `UUID` | `FK -> members(id) NULL` | Professor/admin submitting PREG (nullable if self-registered) |
+| `id` | `UUID` | `PK` | Identificador único |
+| `requested_by_id` | `UUID` | `FK -> members(id) NULL` | Professor/admin solicitante |
 | `status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'PENDING'` | `PENDING \| APPROVED \| REJECTED` |
-| `payload_json` | `JSONB` | `NOT NULL` | Pydantic-validated `PregPayload` (member fields, enrollment, `needs_caloba_account`, `needs_vpn`, `caloba_groups`) |
-| `reviewed_by_id` | `UUID` | `FK -> members(id) NULL` | Approver/rejector |
-| `reviewed_at` | `TIMESTAMPTZ` | `NULL` | Review timestamp |
-| `rejection_reason` | `TEXT` | `NULL` | Required when `status = 'REJECTED'` |
-| `created_member_id` | `UUID` | `FK -> members(id) NULL` | Linked member created upon approval |
-| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Submission timestamp |
+| `payload_json` | `JSONB` | `NOT NULL` | `PregPayload` validado por Pydantic (membro, vínculo, `needs_hpc_account`, `needs_vpn`, `hpc_groups`) |
+| `reviewed_by_id` | `UUID` | `FK -> members(id) NULL` | Revisor |
+| `reviewed_at` | `TIMESTAMPTZ` | `NULL` | Data da decisão |
+| `rejection_reason` | `TEXT` | `NULL` | Obrigatório se `status = 'REJECTED'` |
+| `created_member_id` | `UUID` | `FK -> members(id) NULL` | Membro criado após aprovação |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Data da solicitação |
 
 ---
 
-### 2.3 Accounts Context (Caloba & OpenVPN)
+### 2.3 Módulo `hpc` — Contas do Cluster HPC (Caloba) e OpenVPN
 
-#### `caloba_accounts`
-| Column | Type | Constraints | Description |
+#### `hpc_accounts`
+| Coluna | Tipo | Restrições | Descrição |
 | :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Surrogate ID |
-| `member_id` | `UUID` | `FK -> members(id) NOT NULL` | Owner |
-| `username` | `VARCHAR(64)` | `UNIQUE NOT NULL` | POSIX/LDAP `uid` (`first.lastname`) |
-| `uid_number` | `INTEGER` | `UNIQUE NULL` | LDAP `uidNumber` (`>= 10000`) |
-| `gid_number` | `INTEGER` | `NULL` | Primary POSIX `gidNumber` |
-| `posix_groups` | `JSONB` | `NOT NULL DEFAULT '[]'` | List of supplementary POSIX groups (`["lps", "atlas"]`) |
-| `kerberos_principal` | `VARCHAR(128)` | `UNIQUE NULL` | e.g., `maria.silva@LPS.UFRJ.BR` |
-| `home_dir` | `VARCHAR(255)` | `NOT NULL` | e.g., `/home/maria.silva` |
-| `slurm_account` | `VARCHAR(64)` | `NULL` | SLURM accounting group |
+| `id` | `UUID` | `PK` | Identificador único |
+| `member_id` | `UUID` | `FK -> members(id) NOT NULL` | Titular |
+| `cluster_name` | `VARCHAR(64)` | `NOT NULL DEFAULT 'caloba'` | Nome do cluster HPC (`caloba`, etc.) |
+| `username` | `VARCHAR(64)` | `NOT NULL` | `uid` POSIX/LDAP (`first.lastname`) |
+| `uid_number` | `INTEGER` | `NULL` | `uidNumber` no OpenLDAP (`>= 10000`) |
+| `gid_number` | `INTEGER` | `NULL` | `gidNumber` primário |
+| `posix_groups` | `JSONB` | `NOT NULL DEFAULT '[]'` | Grupos POSIX suplementares (ex.: `["lps", "atlas"]`) |
+| `kerberos_principal` | `VARCHAR(128)` | `UNIQUE NULL` | Ex.: `maria.silva@LPS.UFRJ.BR` |
+| `home_dir` | `VARCHAR(255)` | `NOT NULL` | Ex.: `/home/maria.silva` |
+| `slurm_account` | `VARCHAR(64)` | `NULL` | Conta de accounting SLURM |
 | `status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'PENDING'` | `PENDING \| ACTIVE \| LOCKED \| EXPIRED \| REVOKED` |
-| `expires_at` | `DATE` | `NULL` | Synced from max active enrollment `end_date` |
-| `last_synced_at` | `TIMESTAMPTZ` | `NULL` | Last verified sync against `auth-server` |
-| `sync_error` | `TEXT` | `NULL` | Last provisioning/sync failure message |
+| `expires_at` | `DATE` | `NULL` | Sincronizada com a maior `end_date` ativa |
+| `last_synced_at` | `TIMESTAMPTZ` | `NULL` | Última sincronização com `auth-server` |
+| `sync_error` | `TEXT` | `NULL` | Último erro de provisionamento/sync |
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Timestamps |
 
-- **Partial Unique Index:** `UNIQUE (member_id) WHERE status IN ('PENDING', 'ACTIVE', 'LOCKED')`.
+- **Restrições:** `UNIQUE (cluster_name, username)`, `UNIQUE (cluster_name, uid_number)` (quando não nulo) e `UNIQUE (member_id, cluster_name) WHERE status IN ('PENDING', 'ACTIVE', 'LOCKED')`.
 
 #### `vpn_credentials`
-| Column | Type | Constraints | Description |
+| Coluna | Tipo | Restrições | Descrição |
 | :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Surrogate ID |
-| `member_id` | `UUID` | `FK -> members(id) NOT NULL` | Owner |
-| `vpn_username` | `VARCHAR(64)` | `UNIQUE NOT NULL` | OpenVPN Common Name (`first.lastname`) |
+| `id` | `UUID` | `PK` | Identificador único |
+| `member_id` | `UUID` | `FK -> members(id) NOT NULL` | Titular |
+| `vpn_username` | `VARCHAR(64)` | `UNIQUE NOT NULL` | Common Name na OpenVPN (`first.lastname`) |
 | `cert_status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'PENDING'` | `PENDING \| VALID \| REVOKED \| EXPIRED` |
-| `valid_from` | `TIMESTAMPTZ` | `NULL` | Certificate `notBefore` from `openvpn_api` |
-| `valid_until` | `TIMESTAMPTZ` | `NULL` | Certificate `notAfter` from `openvpn_api` |
-| `issued_count` | `INTEGER` | `NOT NULL DEFAULT 0` | Incremented on each initial issue or `recreate` |
-| `last_synced_at` | `TIMESTAMPTZ` | `NULL` | Last verified sync against `vpn-server` |
-| `revoked_at` | `TIMESTAMPTZ` | `NULL` | Revocation timestamp |
-| `revocation_reason` | `TEXT` | `NULL` | Reason for revocation |
+| `valid_from` | `TIMESTAMPTZ` | `NULL` | Início de validade do certificado |
+| `valid_until` | `TIMESTAMPTZ` | `NULL` | Expiração do certificado |
+| `issued_count` | `INTEGER` | `NOT NULL DEFAULT 0` | Total de emissões/recriações |
+| `last_synced_at` | `TIMESTAMPTZ` | `NULL` | Último sync com `vpn-server` (`openvpn_api`) |
+| `revoked_at` | `TIMESTAMPTZ` | `NULL` | Data de revogação |
+| `revocation_reason` | `TEXT` | `NULL` | Motivo da revogação |
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Timestamps |
 
 #### `provisioning_jobs`
-| Column | Type | Constraints | Description |
+| Coluna | Tipo | Restrições | Descrição |
 | :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Surrogate ID |
-| `member_id` | `UUID` | `FK -> members(id) NULL` | Target member (nullable for global `RECONCILE_DRIFT`) |
-| `job_type` | `VARCHAR(32)` | `NOT NULL` | `CREATE_CALOBA \| UPDATE_CALOBA \| LOCK_CALOBA \| UNLOCK_CALOBA \| REVOKE_CALOBA \| ISSUE_VPN \| RECREATE_VPN \| REVOKE_VPN \| RECONCILE_DRIFT` |
+| `id` | `UUID` | `PK` | Identificador único |
+| `member_id` | `UUID` | `FK -> members(id) NULL` | Membro alvo (nulo para `RECONCILE_DRIFT` global) |
+| `job_type` | `VARCHAR(32)` | `NOT NULL` | `CREATE_HPC \| UPDATE_HPC \| LOCK_HPC \| UNLOCK_HPC \| REVOKE_HPC \| ISSUE_VPN \| RECREATE_VPN \| REVOKE_VPN \| RECONCILE_DRIFT` |
 | `status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'QUEUED'` | `QUEUED \| RUNNING \| SUCCEEDED \| FAILED` |
-| `request_payload` | `JSONB` | `NOT NULL DEFAULT '{}'` | Redacted input parameters (never secrets) |
-| `result_payload` | `JSONB` | `NULL` | Non-secret execution summary |
-| `error_message` | `TEXT` | `NULL` | Failure details |
-| `triggered_by_user_id` | `UUID` | `FK -> users_auth(id) NULL` | Actor |
-| `created_at` / `finished_at` | `TIMESTAMPTZ` | `NOT NULL / NULL` | Execution timeline |
+| `request_payload` | `JSONB` | `NOT NULL DEFAULT '{}'` | Parâmetros sanitizados (nunca segredos) |
+| `result_payload` | `JSONB` | `NULL` | Resumo sem segredos |
+| `error_message` | `TEXT` | `NULL` | Erro detalhado |
+| `triggered_by_user_id` | `UUID` | `FK -> users_auth(id) NULL` | Ator |
+| `created_at` / `finished_at` | `TIMESTAMPTZ` | `NOT NULL / NULL` | Linha do tempo |
 
 ---
 
-### 2.4 Publications Context
+### 2.4 Módulo `publications` — Artigos, Conferências e Teses
 
 #### `publications`
-| Column | Type | Constraints | Description |
+| Coluna | Tipo | Restrições | Descrição |
 | :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Surrogate ID |
+| `id` | `UUID` | `PK` | Identificador único |
 | `work_type` | `VARCHAR(32)` | `NOT NULL` | `JOURNAL_ARTICLE \| CONFERENCE_PAPER \| THESIS_TCC \| THESIS_MSC \| THESIS_PHD \| TECHNICAL_NOTE \| BOOK_CHAPTER \| DATASET \| SOFTWARE` |
-| `title` | `TEXT` | `NOT NULL` | Full title |
-| `short_title` | `VARCHAR(128)` | `NULL` | Short internal identifier |
-| `abstract` | `TEXT` | `NULL` | Abstract / summary |
+| `title` | `TEXT` | `NOT NULL` | Título completo |
+| `short_title` | `VARCHAR(128)` | `NULL` | Título curto interno |
+| `abstract` | `TEXT` | `NULL` | Resumo / Abstract |
 | `status` | `VARCHAR(24)` | `NOT NULL DEFAULT 'DRAFT'` | `DRAFT \| INTERNAL_REVIEW \| SUBMITTED \| ACCEPTED \| PUBLISHED \| DEFENDED \| WITHDRAWN` |
-| `year` | `INTEGER` | `NOT NULL CHECK (year BETWEEN 1950 AND 2100)` | Publication / defense year |
-| `publication_date` | `DATE` | `NULL` | Exact publication or defense date |
-| `doi` | `VARCHAR(255)` | `NULL` | Normalized lowercase DOI (partial unique index on `LOWER(doi)`) |
-| `arxiv_id` | `VARCHAR(64)` | `NULL` | Normalized arXiv ID (partial unique index on `LOWER(arxiv_id)`) |
-| `cds_id` | `VARCHAR(64)` | `NULL` | CERN Document Server ID (optional) |
-| `url` | `VARCHAR(512)` | `NULL` | Canonical external URL |
-| `repo_url` | `VARCHAR(512)` | `NULL` | Git repository / artifact URL |
-| `research_group_id` | `UUID` | `FK -> research_groups(id) NULL` | Associated LPS group |
-| `keywords` | `JSONB` | `NOT NULL DEFAULT '[]'` | List of tags/keywords |
-| `venue_details` | `JSONB` | `NOT NULL DEFAULT '{}'` | Pydantic-validated subtype metadata (journal / conference / thesis / note) |
+| `year` | `INTEGER` | `NOT NULL CHECK (year BETWEEN 1950 AND 2100)` | Ano de publicação ou defesa |
+| `publication_date` | `DATE` | `NULL` | Data exata de publicação/defesa |
+| `doi` | `VARCHAR(255)` | `NULL` | DOI normalizado (índice único parcial em `LOWER(doi)`) |
+| `arxiv_id` | `VARCHAR(64)` | `NULL` | arXiv ID normalizado (índice único parcial em `LOWER(arxiv_id)`) |
+| `cds_id` | `VARCHAR(64)` | `NULL` | ID opcional no CERN Document Server |
+| `url` | `VARCHAR(512)` | `NULL` | Link canônico |
+| `repo_url` | `VARCHAR(512)` | `NULL` | Repositório Git / código associado |
+| `research_group_id` | `UUID` | `FK -> research_groups(id) NULL` | Grupo do LPS |
+| `keywords` | `JSONB` | `NOT NULL DEFAULT '[]'` | Lista de palavras-chave |
+| `venue_details` | `JSONB` | `NOT NULL DEFAULT '{}'` | Metadados validados via Pydantic discriminado por `work_type` |
 | `created_at` / `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Timestamps |
 
 #### `publication_authors`
-| Column | Type | Constraints | Description |
+| Coluna | Tipo | Restrições | Descrição |
 | :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Surrogate ID |
-| `publication_id` | `UUID` | `FK -> publications(id) ON DELETE CASCADE NOT NULL` | Parent work |
-| `member_id` | `UUID` | `FK -> members(id) ON DELETE RESTRICT NULL` | Internal LPS author (NULL for external co-author) |
-| `external_name` | `VARCHAR(255)` | `NULL` | External co-author display name (required if `member_id IS NULL`) |
-| `external_affiliation` | `VARCHAR(255)` | `NULL` | External affiliation |
-| `external_orcid` | `VARCHAR(32)` | `NULL` | External ORCID |
-| `author_order` | `INTEGER` | `NOT NULL CHECK (author_order >= 1)` | Display order on paper/thesis |
+| `id` | `UUID` | `PK` | Identificador único |
+| `publication_id` | `UUID` | `FK -> publications(id) ON DELETE CASCADE NOT NULL` | Trabalho |
+| `member_id` | `UUID` | `FK -> members(id) ON DELETE RESTRICT NULL` | Autor interno do LPS (nulo se externo) |
+| `external_name` | `VARCHAR(255)` | `NULL` | Nome do coautor externo (obrigatório se `member_id IS NULL`) |
+| `external_affiliation` | `VARCHAR(255)` | `NULL` | Instituição do coautor externo |
+| `external_orcid` | `VARCHAR(32)` | `NULL` | ORCID externo |
+| `author_order` | `INTEGER` | `NOT NULL CHECK (author_order >= 1)` | Ordem na lista de autores |
 | `role` | `VARCHAR(24)` | `NOT NULL DEFAULT 'CO_AUTHOR'` | `FIRST_AUTHOR \| CORRESPONDING \| CO_AUTHOR \| ADVISOR \| CO_ADVISOR \| COMMITTEE` |
-| `is_lps_affiliated` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Whether authored under LPS/UFRJ affiliation |
+| `is_lps_affiliated` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Indica se assinou com afiliação LPS/UFRJ |
 
-- **Constraints:**
-  - `UNIQUE (publication_id, author_order)`
-  - `CHECK (member_id IS NOT NULL OR external_name IS NOT NULL)`
+- **Restrições:** `UNIQUE (publication_id, author_order)` e `CHECK (member_id IS NOT NULL OR external_name IS NOT NULL)`.
 
 ---
 
-### 2.5 Auth & Audit Context
+### 2.5 Módulo `audit` — Autenticação, API Keys e Auditoria
 
-#### `users_auth`
-| Column | Type | Constraints | Description |
-| :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Surrogate ID |
-| `member_id` | `UUID` | `FK -> members(id) UNIQUE NULL` | Linked member profile (nullable for bootstrap `admin`) |
-| `username` | `VARCHAR(64)` | `UNIQUE NOT NULL` | Login username (`first.lastname` or `admin`) |
-| `email` | `VARCHAR(255)` | `UNIQUE NOT NULL` | Login email |
-| `password_hash` | `VARCHAR(255)` | `NULL` | Argon2id hash (nullable if LDAP-only auth) |
-| `auth_provider` | `VARCHAR(16)` | `NOT NULL DEFAULT 'LOCAL'` | `LOCAL \| LDAP` |
-| `role` | `VARCHAR(16)` | `NOT NULL DEFAULT 'MEMBER'` | `ADMIN \| PROFESSOR \| MEMBER` |
-| `is_active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Account enabled flag |
-| `last_login_at` | `TIMESTAMPTZ` | `NULL` | Last login timestamp |
-
-#### `api_keys`
-| Column | Type | Constraints | Description |
-| :--- | :--- | :--- | :--- |
-| `id` | `UUID` | `PK` | Surrogate ID |
-| `user_id` | `UUID` | `FK -> users_auth(id) ON DELETE CASCADE NOT NULL` | Owner |
-| `name` | `VARCHAR(120)` | `NOT NULL` | Human label (e.g., `datacenter-play`, `cli-jodafons`) |
-| `key_prefix` | `VARCHAR(16)` | `NOT NULL` | First 8 chars for identification |
-| `key_hash` | `CHAR(64)` | `UNIQUE NOT NULL` | SHA-256 hex digest of raw token |
-| `scopes` | `JSONB` | `NOT NULL DEFAULT '["read"]'` | `["read", "write", "provision", "admin"]` |
-| `expires_at` | `TIMESTAMPTZ` | `NULL` | Optional expiration |
-| `revoked_at` | `TIMESTAMPTZ` | `NULL` | Revocation timestamp |
-| `last_used_at` | `TIMESTAMPTZ` | `NULL` | Telemetry |
-
-#### `audit_logs`
-| Column | Type | Constraints | Description |
-| :--- | :--- | :--- | :--- |
-| `id` | `BIGSERIAL` | `PK` | Monotonic audit ID |
-| `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT now()` | Event timestamp |
-| `actor_user_id` | `UUID` | `FK -> users_auth(id) NULL` | Authenticated actor |
-| `actor_label` | `VARCHAR(120)` | `NOT NULL` | Username or service key label |
-| `source` | `VARCHAR(16)` | `NOT NULL` | `web \| cli \| sync \| system` |
-| `entity_type` | `VARCHAR(64)` | `NOT NULL` | e.g., `member`, `enrollment`, `caloba_account`, `vpn_credential`, `publication` |
-| `entity_id` | `VARCHAR(64)` | `NOT NULL` | Stringified UUID |
-| `action` | `VARCHAR(32)` | `NOT NULL` | `CREATE \| UPDATE \| DELETE \| APPROVE \| REJECT \| PROVISION \| REVOKE \| LOCK \| UNLOCK` |
-| `before_json` | `JSONB` | `NULL` | Redacted snapshot before change |
-| `after_json` | `JSONB` | `NULL` | Redacted snapshot after change |
+- **`users_auth`**: `id`, `member_id` (FK unique nullable), `username` (unique), `email` (unique), `password_hash` (Argon2id), `auth_provider` (`LOCAL | LDAP`), `role` (`ADMIN | PROFESSOR | MEMBER`), `is_active`, `last_login_at`.
+- **`api_keys`**: `id`, `user_id` (FK), `name`, `key_prefix`, `key_hash` (`CHAR(64)` SHA-256 unique), `scopes` (`JSONB`), `expires_at`, `revoked_at`, `last_used_at`.
+- **`audit_logs`**: `id` (`BIGSERIAL PK`), `created_at`, `actor_user_id`, `actor_label`, `source` (`web | cli | sync | system`), `entity_type`, `entity_id`, `action`, `before_json` (`JSONB`), `after_json` (`JSONB`).
 
 ---
 
-## 3. Migration & Backup Policy
+## 3. Migrações, Seed e Backup
 
-- **Alembic Only:** Every schema modification is authored via `alembic revision --autogenerate -m "..."` and reviewed before merging. Both `upgrade()` and `downgrade()` MUST be implemented and tested.
-- **Seed Data:** Idempotent seed command (`lps-member` / backend CLI) populates default LPS catalogs (`UFRJ-COPPE`, `UFRJ-Poli`, `CERN`, `CNPq`, `CAPES`, `FAPERJ`, `ATLAS`, `ALICE`, `LHCb`) and bootstrap `ADMIN` account.
-- **Backups:** Daily `pg_dump -Fc` to `/mnt/market_place/backups/membership/` with SHA-256 checksums and retention rotation.
+- **Alembic Obrigatório:** toda alteração de schema entra via `alembic revision` com `upgrade()` e `downgrade()` testados.
+- **Seed Idempotente:** popula catálogos padrão do LPS (`UFRJ-COPPE`, `UFRJ-Poli`, `CERN`, `CNPq`, `CAPES`, `FAPERJ`, `ATLAS`, `ALICE`, `LHCb`) e conta `admin` inicial.
+- **Backups:** `pg_dump -Fc` diário em `/mnt/market_place/backups/membership/` com checksum SHA-256.

@@ -1,81 +1,80 @@
-# Project Constitution — LPS Membership
+# Constituição do Projeto — LPS Membership
 
-This document defines the **non-negotiable engineering principles, technology choices, architectural boundaries, and security invariants** for the **LPS / UFRJ Membership** platform. Every pull request, migration, API endpoint, CLI command, and UI page must comply with these rules.
-
----
-
-## 1. Mission & Guiding Philosophy
-
-Inspired by 20+ years of the **CERN GLANCE** project (ALICE, ATLAS, LHCb — built with LPS/UFRJ), **LPS Membership** exists to be the **Single Source of Truth (SSOT)** for:
-1. **People & Academic Lifecycle** (students, professors, researchers, technicians, collaborators, affiliations, enrollments, pre-registrations).
-2. **Technical Accounts** (Caloba cluster OpenLDAP/Kerberos/SLURM accounts and OpenVPN credentials).
-3. **Scientific Production** (journal articles, conference papers, theses/dissertations/TCCs, technical notes, datasets, and author lists).
-4. **Accountability** (complete, immutable audit history of every mutation).
+Este documento define os **princípios inegociáveis de engenharia, tecnologias obrigatórias, limites arquiteturais e invariantes de segurança** da plataforma **LPS / UFRJ Membership**. Todo pull request, migração de banco, endpoint REST, comando CLI e tela Dash deve obedecer a estas regras.
 
 ---
 
-## 2. Mandatory Technology Stack
+## 1. Missão e Inspiração
 
-All code across the repository must standardize on the following stack (no ad-hoc framework proliferation):
+Inspirado em mais de 20 anos do projeto **CERN GLANCE** (ALICE, ATLAS e LHCb — desenvolvido em parceria com o próprio LPS/UFRJ), o **LPS Membership** é a **Fonte Única de Verdade (Single Source of Truth — SSOT)** do laboratório para:
 
-| Layer | Mandatory Technologies | Notes |
+1. **Membros e Vínculos Acadêmicos (`membership`):** alunos (IC, Mestrado, Doutorado, Pós-doc), professores, pesquisadores, técnicos, colaboradores externos, histórico de vínculos, orientações, bolsas e pré-registros (`PREG`).
+2. **Acesso Computacional e Rede (`hpc`):** gerenciamento de contas do cluster HPC (Caloba: OpenLDAP, Kerberos, SLURM) e credenciais OpenVPN (`vpn-server` via `openvpn_api`).
+3. **Produção Científica (`publications`):** registro normalizado de artigos em periódicos, artigos em conferências, teses, dissertações, TCCs, notas técnicas, datasets e software, com autoria ordenada e exportação BibTeX/CSV.
+4. **Governança e Auditoria (`audit`):** autenticação, RBAC e histórico imutável de todas as alterações.
+
+---
+
+## 2. Stack Tecnológica Obrigatória
+
+Todo o repositório deve padronizar nas tecnologias abaixo (sem proliferação de frameworks paralelos):
+
+| Camada | Tecnologias Obrigatórias | Observações |
 | :--- | :--- | :--- |
-| **Language & Typing** | Python **3.12+**, stdlib `typing` (`Protocol`, `Annotated`, `Literal`, `Optional`, `Sequence`, etc.) | Strict type annotations on all functions, domain models, ports, repositories, and endpoints. |
-| **Data Validation & Schemas** | **Pydantic v2** (`BaseModel`, `Field`, discriminated unions, `pydantic-settings`) | Used for all API DTOs, domain value objects, JSONB validation, SDK models, and configuration. |
-| **Backend Web Framework** | **FastAPI** + **Uvicorn** | Versioned REST API (`/api/v1/*`) with rich OpenAPI (`/docs`, `/redoc`) documentation. |
-| **Database & Migrations** | **PostgreSQL 16** + **SQLAlchemy 2.0** (mapped typed ORM) + **Alembic** | All schema changes MUST be versioned in Alembic migrations (never `create_all` in production). |
-| **CLI & Python SDK** | **Typer** + **Rich** + **httpx** + **Pydantic v2** | Packaged in `api/` (`membership_api` + `lps-member` CLI). |
-| **Frontend Web UI** | **Plotly Dash** (multi-page) + **Dash Bootstrap Components** + **Dash AG Grid** | Pure HTTP client consuming `backend/` via `membership_api`. |
-| **Testing & Quality** | **pytest**, **httpx.MockTransport**, **FastAPI TestClient**, **Typer CliRunner** | Automated tests required for every bounded context and migration. |
-| **Runtime & Packaging** | **Docker** + **Docker Compose v2**, `pyproject.toml`, pinned `requirements` | Reproducible container images with `--only-binary=:all:` wheels where possible. |
+| **Linguagem & Tipagem** | Python **3.12+**, `typing` (`Protocol`, `Annotated`, `Literal`, `Optional`, `Sequence`) | Tipagem estrita em todas as funções, entidades, portas, repositórios e rotas. |
+| **Validação & Contratos** | **Pydantic v2** (`BaseModel`, `Field`, uniões discriminadas, `pydantic-settings`) | Obrigatório para DTOs HTTP, Value Objects, validação de JSONB, modelos do SDK e configuração. |
+| **Backend REST** | **FastAPI** + **Uvicorn** | API REST versionada (`/api/v1/*`) com documentação OpenAPI completa (`/docs`, `/redoc`). |
+| **Banco de Dados** | **PostgreSQL 16** + **SQLAlchemy 2.0** (ORM tipado) + **Alembic** | Toda alteração de schema **DEVE** ser versionada via Alembic (nunca `create_all` em produção). |
+| **SDK Python & CLI** | **Typer** + **Rich** + **httpx** + **Pydantic v2** | Empacotados em `api/` (`membership_api` + CLI `lps-member`). |
+| **Frontend Web** | **Plotly Dash** (multi-página) + **Dash Bootstrap Components** + **Dash AG Grid** | Cliente HTTP puro consumindo `backend/` exclusivamente via `membership_api`. |
+| **Testes** | **pytest**, **FastAPI TestClient**, **httpx.MockTransport**, **Typer CliRunner** | Cobertura obrigatória por módulo de negócio e migração. |
+| **Empacotamento & Deploy** | **Docker** + **Docker Compose v2**, `pyproject.toml`, dependências pinadas | Imagens reprodutíveis em `python:3.12-slim` com wheels binários (`--only-binary=:all:`). |
 
 ---
 
-## 3. Architectural Non-Negotiables
+## 3. Regras Arquiteturais Inegociáveis
 
-### 3.1 Strict Backend / Frontend Separation (GLANCE Standardized Rule)
-- `frontend/` (**Dash**) **MUST NEVER** import from `backend/`, connect to PostgreSQL, call LDAP/SSH, or touch OpenVPN directly.
-- `frontend/` communicates **exclusively** with `backend/` over HTTP/JSON through the typed `api/` SDK (`membership_api`).
-- `backend/` (**FastAPI**) owns **100% of business rules, authorization (RBAC), validation, persistence, audit logging, and external integrations**.
+### 3.1 Separação Estrita Backend / Frontend (Padrão GLANCE CHEP 2023)
+- `frontend/` (**Dash**) **NUNCA** importa código de `backend/`, nunca acessa PostgreSQL diretamente e nunca chama LDAP, SSH ou OpenVPN.
+- `frontend/` comunica-se **exclusivamente** com `backend/` via HTTP/JSON utilizando o SDK tipado `api/` (`membership_api`).
+- `backend/` (**FastAPI**) concentra **100% das regras de negócio, autorização (RBAC), validação, persistência, auditoria e integrações externas**.
 
-### 3.2 Hexagonal Architecture + Domain-Driven Design (DDD)
-Inside `backend/app/`, dependencies **MUST point inward**:
-- `domain/` has **zero** imports from FastAPI, SQLAlchemy, httpx, or Dash. It defines entities, value objects, domain exceptions, domain events, and `typing.Protocol` ports.
-- `application/` orchestrates use cases using `domain/` models and ports, plus Pydantic command/query DTOs and domain event handlers.
-- `infrastructure/` implements the ports (PostgreSQL repositories, LDAP/Caloba adapter, OpenVPN REST `openvpn_api` adapter, SMTP mailer).
-- `interfaces/http/` translates HTTP requests/responses into application commands/queries and enforces authentication/RBAC.
+### 3.2 Segregação por Módulos de Domínio (Monólito Modular + Hexagonal/DDD)
+Os serviços do sistema são segregados em **pastas verticais por Bounded Context** (`membership`, `hpc`, `publications`, `audit`) dentro de `backend/app/modules/`, espelhados em `api/` e `frontend/`:
 
-### 3.3 Bounded Context Isolation
-The four contexts — `membership`, `accounts`, `publications`, and `audit` — communicate via explicit application services or **Domain Events**, never by reaching across into another context's internal ORM queries to bypass business invariants.
+- Cada módulo encapsula seu próprio `domain/`, `application/`, `infrastructure/`, `schemas.py` e `router.py`.
+- Dentro de cada módulo, as dependências apontam **sempre para dentro** (`router` → `application` → `domain`; `infrastructure` implementa `Protocol`s do `domain`).
+- `domain/` tem **zero imports** de FastAPI, SQLAlchemy, httpx ou Dash.
+- Um módulo **não acessa tabelas internas** de outro módulo diretamente para contornar invariantes — a comunicação entre módulos ocorre por **casos de uso públicos** ou **Eventos de Domínio (`Domain Events`)**.
+- Essa estrutura entrega simplicidade operacional (1 banco PostgreSQL, transações ACID, 1 compose) mantendo caminho limpo para extrair qualquer módulo (ex.: `hpc`) como serviço independente no futuro se necessário.
 
-### 3.4 Single Source of Truth (SSOT) & Normalization
-- Never duplicate mutable person or publication attributes across multiple tables (lessons from *ATLAS Publication Tracking* and *ATLAS HR Sync*).
-- External technical state (LDAP `uidNumber`, OpenVPN `cert_status`) is synchronized via adapters and drift reconciliation — `membership` tracks authoritative lifecycle intent and sync metadata.
-
----
-
-## 4. Security, Privacy & Data Integrity Invariants
-
-1. **Zero Plaintext Secrets in Database:**
-   - **NEVER** store Caloba user passwords, Kerberos keys, OpenVPN client passwords, or `.ovpn` private keys in PostgreSQL or audit logs.
-   - Passwords generated during provisioning are returned once over TLS or emailed directly via SMTP and immediately discarded.
-   - Portal user passwords use **Argon2id** hashing; API keys are stored only as **SHA-256** hashes with short display prefixes.
-2. **Fail-Closed Authentication & RBAC:**
-   - Every endpoint requires authentication **unless explicitly tagged as a public read-only endpoint** (e.g., `/health`, public published papers directory).
-   - Missing or misconfigured signing secrets/API keys MUST fail closed (`503`), never default to open access.
-3. **Immutable Audit Trail:**
-   - Every mutating operation (`POST`, `PUT`, `PATCH`, `DELETE`, `PREG` review, account provisioning/revocation) MUST emit an `audit_logs` record capturing `actor`, `source` (`web | cli | sync`), `entity_type`, `entity_id`, `action`, and redacted `before_json` / `after_json`.
-   - `audit_logs` is append-only (no `UPDATE` or `DELETE` endpoints).
-4. **Canonical Username Convention:**
-   - All LPS technical usernames (`preferred_username`, Caloba `uid`, OpenVPN CN) follow strict lowercase **`first.lastname`** (`^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$`), matching `authenticator` and `openvpn`.
-5. **Non-Overlapping Active Enrollments:**
-   - A member cannot hold two overlapping `ACTIVE` enrollments with the same `(institute_id, research_group_id, role_type)`, and `end_date` (when set) must be `>= start_date`.
+### 3.3 Fonte Única de Verdade (SSOT) e Normalização
+- Nunca duplicar atributos mutáveis de pessoas ou publicações em múltiplas tabelas (lições de *ATLAS Publication Tracking* e *ATLAS HR Sync*).
+- O estado técnico externo (LDAP `uidNumber`, OpenVPN `cert_status`) é mantido coerente via adaptadores e rotina de reconciliação de drift.
 
 ---
 
-## 5. Development & Delivery Discipline
+## 4. Invariantes de Segurança, Privacidade e Integridade
 
-- **Iterative & Incremental Development (IID):** Deliver vertical slices end-to-end (schema + domain + REST + tests + CLI + UI) rather than big-bang rewrites.
-- **Documentation as Code:** Any schema change, new endpoint, or CLI command MUST update the corresponding file in `context/`.
-- **English Code & Docs:** Code identifiers, docstrings, SQL schemas, OpenAPI descriptions, `context/*.md`, and `README.md` files are written in concise English.
-- **No Uncommitted Secret Files:** Real `.env`, `config.env`, and `*.key` files are gitignored; only `config.env.example` is tracked.
+1. **Zero Segredos em Texto Puro no Banco:**
+   - **NUNCA** persistir senhas de usuários HPC, chaves Kerberos, senhas de clientes OpenVPN ou chaves privadas `.ovpn` no PostgreSQL ou em `audit_logs`.
+   - Credenciais geradas no provisionamento são exibidas uma única vez sob TLS ou enviadas diretamente por e-mail SMTP e descartadas imediatamente.
+   - Senhas do portal usam hash **Argon2id**; API Keys são armazenadas apenas como hash **SHA-256** com prefixo curto para identificação.
+2. **Autenticação Fail-Closed e RBAC:**
+   - Todos os endpoints exigem autenticação, exceto os explicitamente marcados como públicos somente leitura (`/health`, `/api/v1/public/*`).
+   - Ausência de chave secreta JWT (`JWT_SECRET_KEY`) deve falhar fechado (`503`), nunca liberar acesso.
+3. **Auditoria Imutável (`audit_logs`):**
+   - Toda operação de escrita (`POST`, `PUT`, `PATCH`, `DELETE`, aprovação de `PREG`, provisionamento/revogação HPC ou VPN) deve gravar um registro append-only com `actor`, `source` (`web | cli | sync`), `entity_type`, `entity_id`, `action` e snapshots `before_json` / `after_json` sanitizados.
+4. **Username Canônico:**
+   - Todo identificador técnico no LPS (`preferred_username`, conta HPC `uid`, CN da OpenVPN) segue rigorosamente o formato minúsculo **`first.lastname`** (`^[a-z][a-z0-9_-]*\.[a-z][a-z0-9_-]*$`), compatível com os repositórios `authenticator` e `openvpn`.
+5. **Vínculos Ativos Sem Sobreposição:**
+   - Um membro não pode ter dois vínculos `ACTIVE` simultâneos com a mesma combinação `(institute_id, research_group_id, role_type)`, e `end_date` (quando preenchida) deve ser `>= start_date`.
+
+---
+
+## 5. Disciplina de Desenvolvimento
+
+- **Desenvolvimento Iterativo e Incremental (IID):** entregar fatias verticais completas (migração + domínio + REST + testes + CLI + UI).
+- **Idioma:** toda a documentação em `context/` é mantida em **Português (PT-BR)**; identificadores de código, schemas SQL, OpenAPI e `README.md` de pacotes seguem **Inglês técnico**.
+- **Documentação Viva:** qualquer mudança de tabela, rota, comando CLI ou tela deve atualizar o documento correspondente em `context/`.
+- **Segredos Fora do Git:** apenas `config.env.example` é versionado; `.env`, `config.env` e `*.key` são sempre ignorados no `.gitignore`.

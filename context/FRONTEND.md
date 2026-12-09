@@ -1,75 +1,87 @@
-# Frontend Web Application Specification (`FRONTEND.md`)
+# Especificação Técnica do Frontend (`FRONTEND.md`)
 
-The web portal (`frontend/`) is built with **Plotly Dash** (multi-page) and serves as a **strictly decoupled HTTP client** of `backend/` — directly inspired by the refactored **ALICE GLANCE Membership** UX (*CHEP 2023*): fixed sidebar navigation, breadcrumb trail, responsive layout, clean search-first tables, and zero direct database coupling.
+O portal web (`frontend/`) é construído em **Plotly Dash** (multi-página) como um **cliente HTTP estritamente desacoplado do `backend/`**, seguindo o padrão arquitetural moderno do **CERN GLANCE** (*ALICE Membership, CHEP 2023*).
 
----
-
-## 1. Core Frontend Rules
-
-1. **Zero Backend/DB Imports:** `frontend/` imports **only** `membership_api` (from `api/`) to talk to `backend/` over HTTP/JSON.
-2. **Typed Data Flow:** Every HTTP payload consumed by Dash callbacks is parsed via Pydantic v2 models from `membership_api` before rendering components.
-3. **UI Component Kit:**
-   - **Plotly Dash** (`dash>=2.17`, native `use_pages=True` multi-page routing).
-   - **Dash Bootstrap Components (`dash-bootstrap-components`)** for responsive grid, fixed sidebar, navbar, breadcrumbs, cards, modals, badges, and alerts.
-   - **Dash AG Grid (`dash-ag-grid`)** for fast, filterable, sortable, exportable tables (Members, Caloba Accounts, VPN Credentials, Publications, Audit Logs).
-   - **Plotly Express / Graph Objects** for interactive lab analytics on the Dashboard (members by role/group, publications per year/type, expiring enrollments).
-4. **State & Session Management:**
-   - `dcc.Store(id="auth-store", storage_type="session")` holds the authenticated session metadata (`username`, `role`, `display_name`, JWT access token — or HttpOnly cookie proxy when behind Nginx).
-   - Never persist raw credentials in `localStorage`.
-   - Every page checks `auth-store` and hides/disables actions not permitted by the user's RBAC role (`ADMIN`, `PROFESSOR`, `MEMBER`), while `backend/` remains the authoritative enforcement point.
+> Para o desenho visual detalhado, wireframes, paleta, componentes e fluxos tela a tela, consulte [`UI_DESIGN.md`](UI_DESIGN.md).
 
 ---
 
-## 2. Directory Layout (`frontend/`)
+## 1. Regras Técnicas Fundamentais
+
+1. **Zero Acoplamento com Backend/Banco:** `frontend/` **NUNCA** importa módulos de `backend/`, nunca acessa PostgreSQL e nunca se comunica diretamente com `auth-server` ou `vpn-server`.
+2. **Comunicação 100% via `membership_api`:** toda leitura e escrita passa pelo SDK tipado `api/membership_api` sobre HTTP/JSON (`/api/v1/*`).
+3. **Stack UI Padronizada:**
+   - **Plotly Dash** (`dash>=2.17`, roteamento multi-página nativo `use_pages=True`).
+   - **Dash Bootstrap Components (`dash-bootstrap-components`)** para layout responsivo, navbar, sidebar fixa retrátil, breadcrumbs, cards, abas, modais e alertas.
+   - **Dash AG Grid (`dash-ag-grid`)** para tabelas interativas com filtro, ordenação, paginação e exportação CSV.
+   - **Plotly Express / Graph Objects** para gráficos analíticos no Dashboard.
+4. **Sessão e Estado:**
+   - `dcc.Store(id="auth-store", storage_type="session")` mantém os metadados da sessão autenticada (`username`, `display_name`, `role`, JWT de acesso).
+   - Credenciais nunca são gravadas em `localStorage`.
+   - A visibilidade de menus e botões respeita o papel RBAC (`ADMIN`, `PROFESSOR`, `MEMBER`), mas a autorização real é sempre validada pelo `backend/`.
+
+---
+
+## 2. Estrutura de Pastas (`frontend/`)
+
+Espelha os mesmos módulos do `backend/` e do `api/`:
 
 ```text
 frontend/
 ├── README.md
-├── Dockerfile                 # python:3.12-slim + gunicorn
+├── Dockerfile                   # python:3.12-slim + gunicorn
 ├── pyproject.toml
 ├── app/
-│   ├── main.py                # Dash(use_pages=True), layout shell (Sidebar + Navbar + Breadcrumbs)
-│   ├── config.py              # MEMBERSHIP_API_URL, UI title, environment badge (DEV/PROD)
-│   ├── auth_client.py         # Helper instantiating MembershipClient with current session JWT
+│   ├── main.py                  # Dash(use_pages=True), layout shell (Topbar + Sidebar + Breadcrumbs)
+│   ├── config.py                # MEMBERSHIP_API_URL, APP_ENV (DEV/PROD), título institucional
+│   ├── api_client.py            # Fábrica do MembershipClient a partir do auth-store
+│   ├── assets/
+│   │   └── glance_theme.css     # Tokens visuais, tipografia, sidebar responsiva e badges
 │   ├── components/
-│   │   ├── sidebar.py         # Fixed left navigation (GLANCE style, role-aware links)
-│   │   ├── breadcrumbs.py     # Dynamic Home > Section > Detail breadcrumb bar
-│   │   ├── status_badge.py    # Consistent color badges (ACTIVE/VALID/PENDING/REVOKED/PUBLISHED)
-│   │   └── error_banner.py    # Friendly API error alerts (401, 403, 409, 422)
+│   │   ├── navbar.py            # Barra superior com badge DEV/PROD, notificações e menu do usuário
+│   │   ├── sidebar.py           # Menu lateral retrátil filtrado por RBAC
+│   │   ├── breadcrumbs.py       # Trilha de navegação (Início > Módulo > Detalhe)
+│   │   ├── status_badge.py      # Badges padronizados (ACTIVE, VALID, PENDING, LOCKED, REVOKED...)
+│   │   ├── credential_modal.py  # Modal de exibição única de senha/download .ovpn
+│   │   └── error_alert.py       # Tradução amigável de erros API (401, 403, 409, 422)
 │   └── pages/
-│       ├── login.py           # /login
-│       ├── home.py            # / (Dashboard: KPIs, charts, quick global search, expiring contracts)
-│       ├── members.py         # /members (AG Grid directory + filters + Create Member modal)
-│       ├── member_detail.py   # /members/<username> (Profile, Enrollments timeline, Caloba, VPN, Pubs)
-│       ├── preg.py            # /pre-registrations (Submit PREG + Approval/Rejection queue)
-│       ├── caloba.py          # /accounts/caloba (Caloba LDAP/Kerberos/SLURM table + Provision/Lock/Reset)
-│       ├── vpn.py             # /accounts/vpn (OpenVPN certs + Issue/Recreate/Revoke + one-time download)
-│       ├── publications.py    # /publications (Papers & Theses AG Grid + Create/Edit + BibTeX/CSV export)
-│       └── audit.py           # /audit (Admin-only filterable audit trail + JSON diff viewer)
+│       ├── login.py             # /login
+│       ├── dashboard.py         # / (Hero busca global GLANCE + KPIs + gráficos + alertas)
+│       ├── membership/
+│       │   ├── members.py       # /membership/members
+│       │   ├── member_detail.py # /membership/members/<username>
+│       │   └── preg.py          # /membership/preg
+│       ├── hpc/
+│       │   ├── accounts.py      # /hpc/accounts (Cluster Caloba + reconciliação de drift)
+│       │   └── vpn.py           # /hpc/vpn (Credenciais OpenVPN)
+│       ├── publications/
+│       │   └── catalog.py       # /publications (Artigos, Conferências e Teses + BibTeX)
+│       └── audit/
+│           └── logs.py          # /audit (Trilha imutável + visualizador de diff JSON)
 └── tests/
     └── test_frontend_smoke.py
 ```
 
 ---
 
-## 3. Page-by-Page Functional Map
+## 3. Mapeamento de Rotas e Permissões
 
-| Route | Visible To | Core Features |
+| Rota | Módulo | Perfis Autorizados |
 | :--- | :--- | :--- |
-| `/login` | Public | Login form (`POST /api/v1/auth/login`), environment badge (`DEV`/`PROD`), error display. |
-| `/` | All Authenticated | **LPS Overview Dashboard:** KPI cards (Active Members, Active Caloba Accounts, Valid VPNs, Pending PREGs, Publications this year); Plotly charts (Members by Role & Group, Publications/Theses by Year); Global Quick Search bar (GLANCE-inspired); "Expiring Enrollments (next 60 days)" alert table. |
-| `/members` | All Authenticated | Searchable AG Grid with filters (`role_type`, `research_group`, `institute`, `active`, `has_caloba`, `has_vpn`), CSV export, `+ New Member` modal (`ADMIN`). |
-| `/members/<username>` | Owner, Advisor, `ADMIN` | **Tabbed GLANCE Member Detail View:** (1) Personal & Academic Profile (ORCID/Lattes/GitHub); (2) **Enrollments Timeline** (add/extend/end); (3) **Caloba Account** (status, UID, POSIX groups, Lock/Unlock/Reset actions); (4) **VPN Credential** (cert status, expiry, Issue/Recreate/Revoke); (5) **Publications & Theses** authored/advised + 1-click BibTeX export. |
-| `/pre-registrations` | `PROFESSOR`, `ADMIN` | Tab 1: Pending Approval Queue with 1-click **Approve & Provision** / **Reject (with reason)** modals. Tab 2: New Pre-Registration (`PREG`) intake form. |
-| `/accounts/caloba` | `ADMIN` (read-only supervisees for `PROFESSOR`) | Caloba accounts inventory, `Provision Account`, `Lock/Unlock`, `Reset Password`, and **Run Drift Reconciliation** button displaying `ORPHAN_IN_LDAP` / `STATUS_MISMATCH` badges. |
-| `/accounts/vpn` | `ADMIN` (read-only supervisees for `PROFESSOR`) | OpenVPN certificate inventory synced from `vpn-server`, `Issue VPN`, `Recreate VPN` (shows one-time random password + `.ovpn` download button in modal), `Revoke VPN`. |
-| `/publications` | All Authenticated (public catalog view optional) | Filterable AG Grid for Articles, Conference Papers, and Theses (`TCC`, `MSc`, `PhD`); dynamic form adapting fields by `work_type` (journal vs conference vs thesis defense/committee); ordered author picker (internal members + external co-authors); **Export BibTeX (.bib)** and **Export CSV** buttons. |
-| `/audit` | `ADMIN` | Filterable immutable audit log (`entity_type`, `actor`, `source`, `action`, date range) with expandable `before_json` / `after_json` diff view. |
+| `/login` | Auth | Público |
+| `/` | Dashboard | `ADMIN`, `PROFESSOR`, `MEMBER` |
+| `/membership/members` | `membership` | `ADMIN`, `PROFESSOR`, `MEMBER` |
+| `/membership/members/<username>` | `membership` | Titular, Orientador, `ADMIN` |
+| `/membership/preg` | `membership` | `PROFESSOR`, `ADMIN` |
+| `/hpc/accounts` | `hpc` | `ADMIN` (leitura de orientandos para `PROFESSOR`) |
+| `/hpc/vpn` | `hpc` | `ADMIN` (leitura de orientandos para `PROFESSOR`) |
+| `/publications` | `publications` | Todos autenticados (+ modo público opcional) |
+| `/audit` | `audit` | `ADMIN` |
 
 ---
 
-## 4. UX & Security Details for Ephemeral Credentials
+## 4. Segurança para Credenciais Efêmeras na UI
 
-When an `ADMIN` issues or recreates a **VPN** or **Caloba** password in the Dash UI:
-- The modal displays the generated password and `.ovpn` download button **once in memory** (cleared when the modal closes or page navigates).
-- An option **"Send directly to member via email (`cluster@lps.ufrj.br`)"** is checked by default so admins rarely need to copy credentials manually.
+Ao provisionar conta HPC (`reset-password`/`provision`) ou emitir/recriar VPN (`issue`/`recreate`) via Dash:
+- O modal `credential_modal.py` exibe a senha aleatória e o botão de download `.ovpn` **uma única vez em memória** (limpando o `dcc.Store` efêmero ao fechar o modal ou trocar de página).
+- A opção **"Enviar automaticamente por e-mail ao membro (`cluster@lps.ufrj.br`)"** vem marcada por padrão para minimizar cópia manual de senhas.

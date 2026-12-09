@@ -1,52 +1,49 @@
-# Python SDK (`membership_api`) & CLI Specification (`CLI.md`)
+# Especificação do SDK Python (`membership_api`) e CLI (`CLI.md`)
 
-Following the same clean pattern established in `openvpn/api/`, the `api/` directory packages both:
-1. A typed **Python SDK** (`membership_api`) built with **`httpx` + `Pydantic v2` + `typing`**, consumed by the **Plotly Dash frontend**, external scripts, and `datacenter`.
-2. A **Typer + Rich CLI** (`lps-member`) for terminal administration and automation.
+Seguindo o mesmo padrão do repositório `openvpn/api/`, a pasta `api/` entrega:
+1. **SDK Python tipado** (`membership_api`) em **`httpx` + `Pydantic v2` + `typing`**, usado pelo frontend Dash, pelo `datacenter` (`play`) e por scripts internos.
+2. **CLI administrativa** (`lps-member`) em **Typer + Rich**, com subcomandos espelhando os módulos (`membership`, `hpc`, `publications`, `audit`).
 
 ---
 
-## 1. Package Layout (`api/`)
+## 1. Estrutura do Pacote (`api/`)
 
 ```text
 api/
 ├── README.md
-├── pyproject.toml              # Package `membership-api`, console script `lps-member`
+├── pyproject.toml              # Pacote `membership-api`, binário `lps-member`
 ├── membership_api/
-│   ├── __init__.py             # Exports MembershipClient, MembershipAPIError, models
-│   ├── client.py               # Typed httpx client (sync) with JWT & X-API-Key support
-│   ├── models.py               # Pydantic v2 DTOs mirroring /api/v1 OpenAPI contracts
+│   ├── __init__.py             # Exporta MembershipClient, MembershipAPIError e modelos
+│   ├── client.py               # Cliente HTTP tipado (JWT + X-API-Key)
+│   ├── models.py               # DTOs Pydantic v2 alinhados ao OpenAPI /api/v1
 │   └── cli/
-│       ├── __init__.py         # Root Typer app (`lps-member`)
-│       ├── auth.py             # login, whoami, api-key commands
-│       ├── member.py           # member & enrollment commands
-│       ├── preg.py             # pre-registration submit/approve/reject commands
-│       ├── accounts.py         # caloba & vpn & reconcile commands
-│       ├── pub.py              # publication & thesis & BibTeX export commands
-│       └── audit.py            # audit log inspection commands
+│       ├── __init__.py         # App raiz Typer (`lps-member`)
+│       ├── membership.py       # member, enrollment, preg
+│       ├── hpc.py              # hpc, vpn, sync
+│       ├── publications.py     # pub
+│       └── audit.py            # auth, audit
 └── tests/
     └── test_cli_and_sdk.py
 ```
 
 ---
 
-## 2. Configuration & Authentication Precedence
+## 2. Precedência de Configuração e Autenticação
 
-Configuration resolves in the following priority order (highest first):
-1. Explicit CLI flags (`--url`, `--api-key`, `--token`, `--insecure`).
-2. Environment variables:
-   - `MEMBERSHIP_API_URL` (default: `http://127.0.0.1:8000`)
-   - `MEMBERSHIP_API_KEY` (sent as `X-API-Key`)
-   - `MEMBERSHIP_TOKEN` (sent as `Authorization: Bearer <jwt>`)
-3. Local config file: `~/.config/lps-membership/config.env` or `/etc/lps-membership/.env` (`chmod 0600`).
+1. Flags explícitas na CLI (`--url`, `--api-key`, `--token`, `--insecure`).
+2. Variáveis de ambiente:
+   - `MEMBERSHIP_API_URL` (padrão: `http://127.0.0.1:8000`)
+   - `MEMBERSHIP_API_KEY` (header `X-API-Key`)
+   - `MEMBERSHIP_TOKEN` (header `Authorization: Bearer <jwt>`)
+3. Arquivo local: `~/.config/lps-membership/config.env` ou `/etc/lps-membership/.env` (`chmod 0600`).
 
 ---
 
-## 3. Command Tree (`lps-member`)
+## 3. Árvore de Comandos (`lps-member`)
 
-All `list` and `show` commands MUST support `--json`, `--csv` (where tabular), and `-o / --output <path>`.
+Todos os comandos `list` e `show` suportam `--json`, `--csv` (quando tabular) e `-o / --output <arquivo>`.
 
-### 3.1 Health & Auth
+### 3.1 Saúde e Autenticação (`audit`)
 ```bash
 lps-member health
 lps-member auth login --username admin
@@ -56,52 +53,50 @@ lps-member auth api-key create --name "datacenter-play" --scopes read,provision
 lps-member auth api-key revoke <key_id>
 ```
 
-### 3.2 Members & Enrollments (`membership`)
+### 3.2 Membros, Vínculos e Pré-Registros (`membership`)
 ```bash
-# Members
-lps-member member list [--active/--inactive] [--group atlas] [--role PHD_STUDENT] [--search "silva"] [--json|--csv] [-o out.csv]
-lps-member member show <username_or_id>
+# Membros
+lps-member member list [--active/--inactive] [--group atlas] [--role PHD_STUDENT] [--search "silva"] [--json|--csv] [-o saida.csv]
+lps-member member show <username_ou_id>
 lps-member member create --username maria.silva --first-name Maria --last-name Silva --email maria.silva@lps.ufrj.br [--orcid ...]
-lps-member member update <username_or_id> [--email-secondary ...] [--orcid ...] [--lattes ...]
+lps-member member update <username_ou_id> [--email-secondary ...] [--orcid ...] [--lattes ...]
 
-# Enrollments (historical affiliations)
-lps-member enrollment list <username_or_id>
-lps-member enrollment add <username_or_id> --institute UFRJ-COPPE --group atlas --role PHD_STUDENT --advisor jose.seixas --funding CNPq --start 2026-03-01 --end 2030-03-01
+# Vínculos (enrollments)
+lps-member enrollment list <username_ou_id>
+lps-member enrollment add <username_ou_id> --institute UFRJ-COPPE --group atlas --role PHD_STUDENT --advisor jose.seixas --funding CNPq --start 2026-03-01 --end 2030-03-01
 lps-member enrollment extend <enrollment_id> --end 2031-03-01
 lps-member enrollment end <enrollment_id> [--date 2026-12-31]
-```
 
-### 3.3 Pre-Registrations (`preg`)
-```bash
+# Pré-registros (PREG)
 lps-member preg list [--status PENDING]
 lps-member preg show <preg_id>
-lps-member preg submit --file incoming_student.json
-lps-member preg approve <preg_id> [--provision-caloba] [--provision-vpn]
-lps-member preg reject <preg_id> --reason "Missing advisor confirmation"
+lps-member preg submit --file novo_aluno.json
+lps-member preg approve <preg_id> [--provision-hpc] [--provision-vpn]
+lps-member preg reject <preg_id> --reason "Falta confirmação do orientador"
 ```
 
-### 3.4 Caloba & VPN Accounts (`accounts`)
+### 3.3 Contas HPC (Caloba) e OpenVPN (`hpc`)
 ```bash
-# Caloba Cluster (auth-server)
-lps-member caloba list [--status ACTIVE] [--group atlas]
-lps-member caloba provision <username> [--groups lps,atlas] [--slurm-account lps] [--send-email]
-lps-member caloba lock <username> --reason "Enrollment expired"
-lps-member caloba unlock <username>
-lps-member caloba reset-password <username> [--send-email]
-lps-member caloba revoke <username> --force
+# Contas HPC (cluster Caloba / auth-server)
+lps-member hpc list [--cluster caloba] [--status ACTIVE] [--group atlas]
+lps-member hpc provision <username> [--cluster caloba] [--groups lps,atlas] [--slurm-account lps] [--send-email]
+lps-member hpc lock <username> --reason "Vínculo encerrado"
+lps-member hpc unlock <username>
+lps-member hpc reset-password <username> [--send-email]
+lps-member hpc revoke <username> --force
 
-# OpenVPN (vpn-server via openvpn_api)
+# Credenciais VPN (vpn-server via openvpn_api)
 lps-member vpn list [--status VALID]
 lps-member vpn issue <username> [-o ./maria.silva.ovpn] [--send-email]
 lps-member vpn recreate <username> [-o ./maria.silva.ovpn] [--send-email]
-lps-member vpn revoke <username> --reason "Offboarding"
+lps-member vpn revoke <username> --reason "Desligamento"
 
-# Drift detection & audit
+# Reconciliação de drift e jobs
 lps-member sync reconcile [--dry-run] [--json]
 lps-member sync jobs [--limit 20]
 ```
 
-### 3.5 Publications & Theses (`pub`)
+### 3.4 Artigos, Publicações e Teses (`publications`)
 ```bash
 lps-member pub list [--author maria.silva] [--advisor jose.seixas] [--type THESIS_PHD] [--year 2026] [--group atlas] [--status PUBLISHED]
 lps-member pub show <pub_id>
@@ -109,38 +104,38 @@ lps-member pub create --type JOURNAL_ARTICLE --title "..." --year 2026 --doi "10
 lps-member pub create-thesis --degree PHD --title "..." --student maria.silva --advisor jose.seixas --program "PEE/COPPE" --defense-date 2026-11-20
 lps-member pub update <pub_id> --status PUBLISHED
 lps-member pub export --format bibtex [--author maria.silva] [--year-from 2024] -o refs.bib
-lps-member pub export --format csv [--group atlas] -o publications.csv
+lps-member pub export --format csv [--group atlas] -o publicacoes.csv
 ```
 
-### 3.6 Audit Logs
+### 3.5 Auditoria (`audit`)
 ```bash
 lps-member audit list [--entity member] [--actor admin] [--since 2026-12-01] [--limit 50] [--json]
 ```
 
 ---
 
-## 4. Python SDK Usage Example
+## 4. Exemplo de Uso em Python (`membership_api`)
 
 ```python
 from membership_api import MembershipClient
 
 with MembershipClient.from_env() as client:
-    members = client.list_members(group="atlas", active=True)
-    for m in members.items:
+    membros = client.list_members(group="atlas", active=True)
+    for m in membros.items:
         print(m.preferred_username, m.display_name)
 
-    bib = client.export_publications_bibtex(author="maria.silva")
-    print(bib)
+    bibtex = client.export_publications_bibtex(author="maria.silva")
+    print(bibtex)
 ```
 
 ---
 
-## 5. Standard Exit Codes
+## 5. Códigos de Saída Padronizados
 
-| Exit Code | Meaning |
+| Código | Significado |
 | :--- | :--- |
-| `0` | Success |
-| `1` | Generic / unexpected client error or API `5xx` |
-| `2` | Validation error (`422` or invalid CLI arguments) |
-| `3` | Authentication / permission error (`401` / `403`) |
-| `4` | Resource not found (`404`) or conflict (`409`) |
+| `0` | Sucesso |
+| `1` | Erro genérico de cliente ou erro `5xx` na API |
+| `2` | Erro de validação (`422` ou argumentos CLI inválidos) |
+| `3` | Erro de autenticação ou permissão (`401` / `403`) |
+| `4` | Recurso não encontrado (`404`) ou conflito (`409`) |
